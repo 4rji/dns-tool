@@ -130,7 +130,9 @@ for n in 2 3 4; do sudo ifconfig lo0 alias 127.0.0.$n up; done
 - [cnsa_scan/README.md](cnsa_scan/README.md): every option in detail, in Spanish
 - [ssl_inventory/README.md](ssl_inventory/README.md): offline inputs and policy format
 
-## Credits
+## License and credits
+
+Released under the [MIT license](LICENSE).
 
 The word list merges two lists of [SecLists](https://github.com/danielmiessler/SecLists), under the MIT license included at
 the top of `wordlists/subdomains.txt`.
