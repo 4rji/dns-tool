@@ -1,4 +1,5 @@
 /.venv/
+/.claude/worktrees/
 __pycache__/
 *.py[cod]
 *.log
@@ -12,6 +13,8 @@ __pycache__/
 /*.zone
 /*.csv
 /*.json
+/*.html
 /*.txt
 !/requirements.txt
 !/domains.example.txt
+index.html

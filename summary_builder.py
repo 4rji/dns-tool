@@ -856,7 +856,7 @@ f'<td class="small webcol">{web_cell(r)}</td>'}<td class="small">{e(r["tls_ports
 <h3 class="band" id="{sid}-names">All names</h3>
 <details class="block"><summary>Every name found under {e(d)} ({num(len(rows))})</summary>
   <p class="small muted">{summary}</p>
-  <div class="tools"><input type="search" placeholder="Filter by name, state, address{"" if WEB is None else ", software"}…" data-filter="{sid}-names-table"></div>
+  <div class="tools"><input type="search" placeholder="Filter by name, state, {"address" if WEB is None else "software"}…" data-filter="{sid}-names-table"></div>
   <div class="scroll"><table class="grid" id="{sid}-names-table"><thead><tr><th>Hostname</th><th>State</th><th>Addresses</th>
   <th>Alias</th><th>Hosting</th>{"" if WEB is None else "<th>Web</th>"}<th>TLS ports</th><th>Key</th><th>Expires</th></tr></thead><tbody>{body}</tbody></table></div>
 </details>'''
