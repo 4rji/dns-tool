@@ -88,10 +88,13 @@ class DashboardTest(unittest.TestCase):
     def test_mail_policy_is_inherited_from_the_parent_domain(self):
         mail = ("## 1. Mail records\n\n| Domain | Receives mail | SPF | DMARC policy | CAA |\n| --- | --- | --- | --- | --- |\n"
                 "| `example.com` | yes | ends in -all | reject | yes |\n| `sub.example.com` | no | missing | missing | no |\n"
+                "| `mx.example.com` | yes | ends in -all | missing | no |\n| `nospf.example.com` | yes | missing | missing | no |\n"
                 "| `example.org` | no | missing | missing | no |\n\n## 2. CNSA")
-        page = self.build(CLEAN.replace("## 1. CNSA", mail), domains=("example.com", "sub.example.com", "example.org"))
+        page = self.build(CLEAN.replace("## 1. CNSA", mail), domains=(
+            "example.com", "sub.example.com", "mx.example.com", "nospf.example.com", "example.org"))
         why = self.reasons(page, "Other DNS and TLS findings by domain")
-        self.assertEqual(list(why), ["example.org"])
+        self.assertEqual(list(why), ["nospf.example.com", "example.org"])
+        self.assertEqual(why["nospf.example.com"], "There is no SPF record.")
         self.assertIn("no DMARC policy", why["example.org"])
 
     def test_results_without_a_rule_are_told(self):

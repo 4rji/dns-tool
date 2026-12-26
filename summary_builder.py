@@ -548,8 +548,8 @@ def overview():
     totals = "".join(f'<td class="n"><b>{num(sum(len(per[d][k]) for d in DOMAINS))}</b></td>' for k, _ in cols)
     rule = ["The domain has at least one finding in this table. The red cells show which."]
     if MAIL:
-        rule.append("A missing SPF or DMARC record is not marked when a parent domain already has a DMARC policy that blocks "
-                    "forged mail and the name receives no mail.")
+        rule.append("A missing DMARC record is not marked when a parent domain has a policy that blocks forged mail, because "
+                    "the name inherits it. In that case a missing SPF record is only marked if the name receives mail.")
     rule.append("The ? next to each domain explains the reason.")
     out.append(f'''
 <section class="card">

@@ -30,6 +30,7 @@ Si `example.com` está en la lista, no hace falta añadir sus subdominios: ya lo
 | Solo buscar subdominios, sin conectarse a los hosts | `./run.sh dominios.txt --no-tls` |
 | Solo comprobar la transferencia de zona (AXFR) | `./run.sh dominios.txt --no-tls --wordlist /dev/null --no-crtsh --no-certspotter --no-subfinder` |
 | Escaneo completo sin AXFR | `./run.sh dominios.txt --no-axfr` |
+| Escaneo completo sin la validación por IA | `./run.sh dominios.txt -sk` |
 | Escaneo con la zona exportada | `./run.sh dominios.txt --zone example.com=/ruta/example.com.zone` |
 
 El modo rápido también puede incluir `www.<nombre>`, lo que ya conocía del escaneo anterior y otros nombres por debajo
@@ -44,6 +45,7 @@ de los tuyos que aparezcan en sus certificados.
 4. Resuelve los nombres por DNS.
 5. Revisa el TLS y los certificados de cada host.
 6. Genera los informes y el dashboard, y lo abre si hay escritorio.
+7. Pide a Codex y a Claude que comparen el dashboard con los datos del escaneo y muestra un resumen.
 
 Con 7 dominios y unos 500 hosts tarda alrededor de una hora. La lista de palabras prueba unos 20.900 nombres por cada
 línea y subzona, y no muestra progreso. Los resultados se escriben al final: si usas SSH, ejecútalo dentro de `tmux`.
@@ -54,6 +56,7 @@ Van después del archivo y se pueden combinar.
 
 | Opción | Efecto |
 |---|---|
+| `-sk`, `--skip-ai-validation` | No hace la validación por IA. Puede ir en cualquier posición. |
 | `--no-tls` | Solo descubrimiento. No genera informes ni dashboard, solo `discovery.json`. |
 | `--no-axfr` | No pide la transferencia de zona. |
 | `--wordlist RUTA` | Usa otra lista de palabras. Con `/dev/null` no prueba ninguna. |
@@ -84,9 +87,21 @@ carpeta donde estés.
 | `output/<fecha>Z/discovery.json` | Todos los nombres, de dónde salieron y el resultado de AXFR por servidor. |
 | `output/<fecha>Z/scan.log` | Lo que salió en pantalla. |
 | `reports/<fecha>Z/index.html` | Dashboard con una pestaña por línea de la lista. |
+| `reports/<fecha>Z/ai-validation.md` | Posibles errores del dashboard según Codex y Claude. El `.json` tiene las respuestas completas. |
 
 `output/` y `reports/` contienen datos sensibles, así que git los ignora. Haz tu propia copia de los que quieras
 conservar.
+
+## Validación por IA
+
+Está activada por defecto y **envía el informe y los datos del escaneo a OpenAI y Anthropic**. Usa `-sk` si esos datos no
+deben salir de tu máquina.
+
+- Usa tus suscripciones, nunca claves de API. Antes hay que ejecutar una vez `codex login` y `claude auth login`.
+- No cambia `index.html`. Si un revisor falla, el otro sigue y el resumen avisa de que la validación no se completó.
+- Los revisores se pueden equivocar. Los errores marcados `UNCONFIRMED` citan texto que no está en los archivos.
+
+Los modelos, el esfuerzo y el tiempo máximo se cambian con variables de entorno: están en [README.md](README.md).
 
 ## Transferencia de zona (AXFR)
 

@@ -29,6 +29,12 @@ DNS_REPORT_OUTPUT="$PWD/reports/$DNS_RUN_ID"
   --domains domains.txt --out "$DNS_REPORT_OUTPUT"
 ```
 
+To have Codex CLI and Claude CLI review the dashboard, as `run.sh` does, run the following. It sends the report and the evidence to OpenAI and Anthropic.
+
+```sh
+.venv/bin/python -m ai_validation "$DNS_SCAN_OUTPUT" "$DNS_REPORT_OUTPUT" --domains domains.txt
+```
+
 Open `$DNS_REPORT_OUTPUT/index.html`. The companion service CSV is `cnsa-fqdns.csv`. The scan directory contains `findings.md`, `hosts.csv`, detailed inventory exports and the raw DNS, certificate and TLS evidence. The lines of an optional `notes.txt` go to the report.
 
 ## Run in the background

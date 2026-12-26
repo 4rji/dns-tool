@@ -30,6 +30,7 @@ what to fix. One command does it all:
 - Python 3.12 or newer
 - OpenSSL. Version 3.5 or newer enables the post-quantum checks.
 - Optional: [subfinder](https://github.com/projectdiscovery/subfinder), for more passive sources
+- Optional: [Codex CLI](https://developers.openai.com/codex/cli) and [Claude Code](https://code.claude.com/docs), for the AI validation
 
 `run.sh` creates the virtual environment and installs the Python packages the first time.
 
@@ -56,6 +57,7 @@ A scan of 7 domains with about 500 hosts takes around an hour. Results are writt
 | Discovery only, no connection to the hosts | `./run.sh domains.txt --no-tls` |
 | Full scan without the zone transfer check | `./run.sh domains.txt --no-axfr` |
 | Add a zone export | `./run.sh domains.txt --zone example.com=/path/example.com.zone` |
+| Full scan without the AI validation | `./run.sh domains.txt -sk` |
 | Scan from inside the network | `./run.sh domains.txt --vantage internal --resolvers 10.0.0.53` |
 
 Options go after the list and can be combined. See them all with `.venv/bin/python -m cnsa_scan --help`.
@@ -71,6 +73,7 @@ Each run gets a folder named after its UTC start time.
 | `output/<time>/index.html` | Detailed CNSA assessment |
 | `output/<time>/*.json` | Raw DNS, certificate and TLS evidence |
 | `reports/<time>/index.html` | Dashboard with one tab per domain |
+| `reports/<time>/ai-validation.md` | Possible errors of the dashboard, found by Codex and Claude. The `.json` file has the full answers |
 
 > [!WARNING]
 > Results list hostnames, addresses and weaknesses. Git ignores `output/`, `reports/` and `.txt` lists in the root
@@ -86,6 +89,37 @@ Each run gets a folder named after its UTC start time.
 
 The tool is read-only. It resolves names, asks once for each zone transfer and opens TLS connections. It never logs in
 or crawls websites. An address that belongs to another organization gets a single handshake and is then left alone.
+
+## AI validation
+
+When the dashboard is ready, `run.sh` asks Codex CLI and Claude CLI to compare it with the evidence of the scan, each on its
+own. They look for wrong numbers, missing findings, false positives and misleading text. The terminal shows a summary.
+
+> [!IMPORTANT]
+> This step is on by default and sends the report and the scan evidence (hostnames, addresses, certificates and
+> weaknesses) to OpenAI and Anthropic. Use `-sk` or `--skip-ai-validation` if that data must stay on your machine.
+
+- **Login:** it uses your subscriptions. Run `codex login` and `claude auth login` once. API keys in the environment are
+  removed, and a CLI that is logged in with an API key is refused.
+- **Safety:** the reviewers read a temporary copy with read-only tools and never change `index.html`. If one fails or is
+  not installed, the other one still runs, and the summary says that the validation was not completed.
+- **Reliability:** they can be wrong. Each error must quote the report and the evidence, and a script looks for both
+  quotes in the files. The ones it does not find are marked as unconfirmed.
+
+| Variable | Default |
+|---|---|
+| `AI_VALIDATION_CODEX_MODEL` | `gpt-6.3-astra` |
+| `AI_VALIDATION_CLAUDE_MODEL` | `claude-opus-5-5` |
+| `AI_VALIDATION_EFFORT` | `medium` |
+| `AI_VALIDATION_TIMEOUT` | `900` seconds for each reviewer |
+
+To validate a report again:
+
+```sh
+.venv/bin/python -m ai_validation output/<time> reports/<time> --domains domains.txt
+```
+
+The instructions for the reviewers are in [ai_validation/prompt.md](ai_validation/prompt.md).
 
 ## Limits
 
@@ -103,6 +137,7 @@ or crawls websites. An address that belongs to another organization gets a singl
 | `dns_tool/` | Import, SQLite storage, correlation, policy checks and detailed reports |
 | `ssl_inventory/` | Offline assessment of saved evidence, with synthetic samples |
 | `summary_builder.py` | Dashboard with one tab per domain and a service CSV |
+| `ai_validation/` | Review of the dashboard by Codex CLI and Claude CLI, with its instructions and answer format |
 | `policies/`, `wordlists/` | CNSA profiles and subdomain candidates |
 | `domains.example.txt` | Example of a domain list. Lines of an optional `notes.txt` next to your list go to the reports |
 | `tests/`, `ssl_inventory/tests/` | Regression tests |

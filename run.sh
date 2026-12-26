@@ -5,10 +5,26 @@
 #   ./run.sh domains.txt --no-tls        discovery only, touches no host
 #   ./run.sh domains.txt --no-axfr       without asking for zone transfers
 #   ./run.sh domains.txt --no-crtsh      any other cnsa_scan option works too
+#   ./run.sh domains.txt -sk             without the AI validation (also --skip-ai-validation)
 set -euo pipefail
 
+if [ -n "${AI_VALIDATION_RUNNING:-}" ]; then
+  echo "run.sh: a reviewer of the AI validation cannot start a scan" >&2
+  exit 1
+fi
+
+# Take out the option of this script; cnsa_scan gets all the others.
+AI_VALIDATION=1
+for arg in "$@"; do
+  shift
+  case "$arg" in
+    -sk|--skip-ai-validation) AI_VALIDATION=0 ;;
+    *) set -- "$@" "$arg" ;;
+  esac
+done
+
 if [ $# -lt 1 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
-  echo "usage: ./run.sh DOMAINS_FILE [cnsa_scan options]" >&2
+  echo "usage: ./run.sh DOMAINS_FILE [-sk | --skip-ai-validation] [cnsa_scan options]" >&2
   exit 2
 fi
 if [ ! -f "$1" ]; then
@@ -66,4 +82,12 @@ if [ "$(uname)" = Darwin ]; then
   open "$REPORT/index.html" || true
 elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null; then
   xdg-open "$REPORT/index.html" >/dev/null 2>&1 || true
+fi
+
+echo
+if [ "$AI_VALIDATION" = 0 ]; then
+  echo "== AI validation skipped"
+else
+  echo "== AI validation"
+  "$PY" -m ai_validation "$SCAN" "$REPORT" --domains "$DOMAINS" || echo "The scan and the dashboard are complete and were not changed."
 fi

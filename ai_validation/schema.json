@@ -1,0 +1,46 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "checks", "issues"],
+  "properties": {
+    "summary": {"type": "string", "description": "One or two sentences with the overall result."},
+    "checks": {
+      "type": "array",
+      "description": "Exactly one entry for each check of the instructions.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status", "note"],
+        "properties": {
+          "id": {"type": "string", "enum": ["cnsa_counts", "cnsa_red", "policy", "findings_complete", "findings_supported",
+                                            "missed_risks", "explanations", "totals"]},
+          "status": {"type": "string", "enum": ["pass", "fail", "not_checked"]},
+          "note": {"type": "string", "description": "What was compared and, if not checked, why."}
+        }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "description": "Only errors of the report. Empty if there are none.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["check", "severity", "type", "domain", "hostname", "report_quote", "evidence_file", "evidence_quote",
+                     "explanation", "fix"],
+        "properties": {
+          "check": {"type": "string", "enum": ["cnsa_counts", "cnsa_red", "policy", "findings_complete", "findings_supported",
+                                               "missed_risks", "explanations", "totals"]},
+          "severity": {"type": "string", "enum": ["high", "medium", "low"]},
+          "type": {"type": "string", "enum": ["wrong_value", "omission", "unsupported_claim", "misleading_text"]},
+          "domain": {"type": "string", "description": "Domain of the report tab, or an empty string for the whole report."},
+          "hostname": {"type": "string", "description": "Affected hostname, or an empty string."},
+          "report_quote": {"type": "string", "description": "Exact text copied from report.json. Empty only for an omission."},
+          "evidence_file": {"type": "string", "description": "File name that holds the evidence, or an empty string."},
+          "evidence_quote": {"type": "string", "description": "Exact text copied from evidence_file. Empty only for an unsupported claim or misleading text."},
+          "explanation": {"type": "string", "description": "Why the report is wrong, in one or two sentences."},
+          "fix": {"type": "string", "description": "What to correct in the report."}
+        }
+      }
+    }
+  }
+}
