@@ -6,6 +6,8 @@ The question goes to the terminal (stderr). The answer goes to stdout for run.sh
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
+from dns_tool.colors import painter
+
 from . import EFFORT, REVIEWERS, NotCompleted, clean, companies, stop_reviewers
 
 
@@ -26,48 +28,51 @@ def options(ready):
     return {**found, "s": []}
 
 
-def choose(problems, read, show, ask=True):
+def choose(problems, read, show, ask=True, paint=lambda text, style: text):
     """Tell what will be sent and to whom, and return the reviewers that the person confirms."""
     ready = [name for name, reason in problems.items() if not reason]
-    show("== AI validation")
+    show(paint("== AI validation", "title"))
     for name, reason in problems.items():
         r = REVIEWERS[name]
-        show(f"   {name + ':':<8}" + (f"NOT AVAILABLE, {reason}" if reason else f"available ({r.model}, {EFFORT})"))
+        show("   " + paint(f"{name + ':':<8}", "bold")
+             + (f"{paint('NOT AVAILABLE', 'red')}, {reason}" if reason
+                else f"{paint('available', 'green')} ({paint(r.model, 'magenta')}, {EFFORT})"))
     if not ready:
-        show("   No reviewer is available. The scan continues, but nobody will review the report.")
+        show(paint("   No reviewer is available. The scan continues, but nobody will review the report.", "yellow"))
         return []
     show(f"\n   When the scan ends, the report and its evidence (hostnames, addresses, certificates and weaknesses)\n"
-         f"   will be sent to {companies(ready)} for review.\n")
+         f"   will be sent to {paint(companies(ready), "yellow")} for review.\n")
     if not ask:
         return ready
     answers = options(ready)
     for key, names in answers.items():
-        what = f"{'only ' if len(names) < len(ready) else ''}{' and '.join(names)}: send to {companies(names)}"
-        show(f"   [{key or 'Enter'}]".ljust(12) + (what if names else "skip: send nothing"))
+        what = f"{'only ' if len(names) < len(ready) else ''}{paint(' and '.join(names), 'bold')}: send to {paint(companies(names), 'yellow')}"
+        show("   " + paint(f"[{key or 'Enter'}]".ljust(9), "cyan") + (what if names else "skip: send nothing"))
     while True:
-        show("   Your choice: ", end="")
+        show(paint("   Your choice: ", "bold"), end="")
         line = read()
         if not line:  # end of the input: nobody confirmed
-            show("\n   No answer, so nothing will be sent.")
+            show(paint("\n   No answer, so nothing will be sent.", "yellow"))
             return []
         if (key := line.strip().lower()) in answers:
             return answers[key]
-        show(f"   Not an option: {clean(line)}")
+        show(paint(f"   Not an option: {clean(line)}", "red"))
 
 
 def main(ask):
     def show(text, end="\n"):
         print(text, end=end, file=sys.stderr, flush=True)
 
+    paint = painter(sys.stderr)
     if ask and not (sys.stdin.isatty() and sys.stderr.isatty()):
         show("== AI validation skipped: there is no terminal to confirm it. Use -y to send the report without asking.")
         return 0
     pool = ThreadPoolExecutor(len(REVIEWERS))
     try:
         problems = dict(zip(REVIEWERS, pool.map(problem, REVIEWERS)))
-        print(",".join(choose(problems, sys.stdin.readline, show, ask)).lower())
+        print(",".join(choose(problems, sys.stdin.readline, show, ask, paint)).lower())
     except KeyboardInterrupt:
-        show("\nCancelled. Nothing was scanned or sent.")
+        show(paint("\nCancelled. Nothing was scanned or sent.", "yellow"))
         return 130
     finally:
         stop_reviewers()

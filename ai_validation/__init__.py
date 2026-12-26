@@ -366,25 +366,29 @@ def verdict(results):
     return f"AI validation completed{f' by {done[0]} only' if len(done) == 1 else ''}: {text}."
 
 
-def console(results, limit=8):
+def console(results, limit=8, paint=lambda text, style: text):
+    colors = {"high": "red", "medium": "yellow", "low": "cyan"}
     out = []
     for name, r in results.items():
         if r["completed"]:
             count = Counter(c["status"] for c in r["checks"])
-            detail = (f"{count['pass']} of {len(CHECKS)} checks passed, {count['fail']} failed"
+            detail = (paint(f"{count['pass']} of {len(CHECKS)} checks passed", "green") + ", "
+                      + paint(f"{count['fail']} failed", "red" if count["fail"] else "dim")
                       + (f", {count['not_checked']} not checked" if count["not_checked"] else "") + f" ({r['seconds']} s)")
         else:
-            detail = "NOT COMPLETED: " + clean(r["error"])
-        out.append(f"  {name:<7}{r['model']}, {r['effort']}: {detail}")
+            detail = paint("NOT COMPLETED", "red") + ": " + clean(r["error"])
+        out.append(f"  {paint(f'{name:<7}', 'bold')}{paint(r['model'], 'magenta')}, {r['effort']}: {detail}")
     places = by_place(results)
     for place, found in places[:limit]:
-        out += ["", f"  {place}"]
+        out += ["", "  " + paint(place, "cyan")]
         for name, i in found:
-            out.append(f"    [{i['severity']}] {name}: {i['type'].replace('_', ' ')}. {clean(i['explanation'])}"
-                       + ("" if i["confirmed"] else " (UNCONFIRMED: its quotes are not in the files)"))
+            out.append(f"    {paint('[' + i['severity'] + ']', colors[i['severity']])} {paint(name, 'bold')}: "
+                       f"{i['type'].replace('_', ' ')}. {clean(i['explanation'])}"
+                       + ("" if i["confirmed"] else paint(" (UNCONFIRMED: its quotes are not in the files)", "dim")))
     if len(places) > limit:
         out += ["", f"  ... and {len(places) - limit} more in the file below"]
-    return "\n".join([*out, "", verdict(results)])
+    complete = all(r["completed"] for r in results.values())
+    return "\n".join([*out, "", paint(verdict(results), "red" if not complete else "yellow" if places else "green")])
 
 
 def markdown(results, scan):

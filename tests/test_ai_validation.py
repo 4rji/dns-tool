@@ -5,6 +5,7 @@ import io
 import json
 import os
 import pty
+import re
 import shutil
 import subprocess
 import sys
@@ -141,7 +142,7 @@ class ValidationTest(unittest.TestCase):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             self.validate(options=("--reviewers", "other"))
 
-    def ask(self, typed, codex="ok", claude="ok", options=()):
+    def ask(self, typed, codex="ok", claude="ok", options=(), no_color="1"):
         """ai_validation.choose in a real terminal: exit code, answer for run.sh and what the person sees."""
         terminal, end = pty.openpty()
         try:
@@ -149,7 +150,8 @@ class ValidationTest(unittest.TestCase):
             done = subprocess.run([sys.executable, "-B", "-m", "ai_validation.choose", *options], stdin=end, stderr=end, cwd=ROOT,
                                   stdout=subprocess.PIPE, text=True, timeout=60, env={
                                       **os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "FAKE_CODEX": codex,
-                                      "FAKE_CLAUDE": claude, "FAKE_LOG": str(self.work), "FAKE_ANSWER": ""})
+                                      "FAKE_CLAUDE": claude, "FAKE_LOG": str(self.work), "FAKE_ANSWER": "",
+                                      "NO_COLOR": no_color, "TERM": "xterm"})
             return done.returncode, done.stdout.strip(), os.read(terminal, 65536).decode()
         finally:
             os.close(end)
@@ -171,6 +173,17 @@ class ValidationTest(unittest.TestCase):
                 self.assertEqual((code, chosen), (0, answer), screen)
                 self.assertIn(text, screen)
         self.assertFalse((self.work / "codex").exists() or (self.work / "claude").exists())  # nothing was sent
+
+    def test_colors_only_for_a_person(self):
+        code, chosen, screen = self.ask(b"\n", no_color="")
+        self.assertEqual((code, chosen), (0, "codex,claude"))  # the answer for run.sh has no colors
+        self.assertIn("\x1b[35mgpt-6.3-astra\x1b[0m", screen)
+        self.assertNotIn("\x1b", self.ask(b"\n")[2])  # NO_COLOR
+        self.validate(reply=answer(issue()))
+        plain = ai_validation.console(self.results())
+        colored = ai_validation.console(self.results(), paint=lambda text, style: f"<{style}>{text}</>")
+        self.assertEqual(re.sub(r"<\w+>|</>", "", colored), plain)
+        self.assertIn("<red>[high]</>", colored)
 
     def test_without_a_terminal_nobody_confirms(self):
         done = subprocess.run([sys.executable, "-B", "-m", "ai_validation.choose"], stdin=subprocess.DEVNULL, capture_output=True,

@@ -111,6 +111,8 @@ Before the scan starts, `run.sh` checks which of the two is installed and logged
 `-y` or `--yes` uses all the available reviewers without asking. `-sk` or `--skip-ai-validation` skips the validation. Without
 a terminal, as in cron, nothing is sent unless you use `-y`.
 
+The colors only show in a terminal. Set `NO_COLOR=1` to turn them off.
+
 - **Login:** it uses your subscriptions. Run `codex login` and `claude auth login` once. API keys in the environment are
   removed, and a CLI that is logged in with an API key is refused.
 - **Safety:** the reviewers read a temporary copy with read-only tools and never change `index.html`. If one fails, the

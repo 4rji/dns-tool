@@ -14,6 +14,13 @@ if [ -n "${AI_VALIDATION_RUNNING:-}" ]; then
   exit 1
 fi
 
+# Colors only for a person at a terminal, as in dns_tool/colors.py.
+TITLE="" GREEN="" YELLOW="" OFF=""
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
+  TITLE=$'\033[1;36m' GREEN=$'\033[32m' YELLOW=$'\033[33m' OFF=$'\033[0m'
+fi
+step() { echo "$TITLE== $1$OFF${2:-}"; }
+
 # Take out the options of this script; cnsa_scan gets all the others.
 AI_VALIDATION=ask
 for arg in "$@"; do
@@ -42,7 +49,7 @@ export PATH="$PATH:$HOME/go/bin" PYTHONUNBUFFERED=1   # go/bin: subfinder, if in
 PY=.venv/bin/python
 
 if ! "$PY" -c 'import dns, jinja2, yaml' 2>/dev/null; then
-  echo "== Preparing .venv"
+  step "Preparing .venv"
   python3 -m venv .venv
   "$PY" -m pip install -q -r requirements.txt
 fi
@@ -51,9 +58,11 @@ fi
 "$PY" - "$DOMAINS" <<'PYTHON'
 import sys
 from pathlib import Path
+from dns_tool.colors import domain_list, painter
 from dns_tool.imports import load_domains
+paint = painter(sys.stdout)
 try:
-    print("== Domains:", ", ".join(load_domains(Path(sys.argv[1]))))
+    print(paint("== Domains:", "title"), domain_list(load_domains(Path(sys.argv[1])), paint))
 except ValueError as exc:
     sys.exit(f"run.sh: {exc}")
 PYTHON
@@ -76,20 +85,20 @@ SCAN="output/$RUN"
 REPORT="reports/$RUN"
 mkdir -p "$SCAN"
 
-echo "== Scanning into $SCAN (log: $SCAN/scan.log)"
+step "Scanning into $SCAN" " (log: $SCAN/scan.log)"
 "$PY" -m cnsa_scan --wordlist wordlists/subdomains.txt --axfr "$@" --domains "$DOMAINS" --out "$SCAN" 2>&1 | tee "$SCAN/scan.log"
 
 if [ ! -f "$SCAN/hosts.csv" ]; then   # --no-tls writes no report
-  echo "== Discovery only: $SCAN/discovery.json"
+  step "Discovery only:" " $GREEN$SCAN/discovery.json$OFF"
   exit 0
 fi
 
-echo "== Building the dashboard"
+step "Building the dashboard"
 "$PY" summary_builder.py "$SCAN" --domains "$DOMAINS" --out "$REPORT"
 
 echo
-echo "Findings:  $PWD/$SCAN/findings.md"
-echo "Dashboard: $PWD/$REPORT/index.html"
+echo "Findings:  $GREEN$PWD/$SCAN/findings.md$OFF"
+echo "Dashboard: $GREEN$PWD/$REPORT/index.html$OFF"
 if [ "$(uname)" = Darwin ]; then
   open "$REPORT/index.html" || true
 elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null; then
@@ -98,8 +107,8 @@ fi
 
 echo
 if [ -z "$REVIEWERS" ]; then
-  echo "== AI validation skipped: the report was not reviewed"
+  step "AI validation skipped:" " ${YELLOW}the report was not reviewed$OFF"
 else
-  echo "== AI validation"
+  step "AI validation"
   "$PY" -m ai_validation "$SCAN" "$REPORT" --domains "$DOMAINS" --reviewers "$REVIEWERS" || echo "The scan and the dashboard are complete and were not changed."
 fi
