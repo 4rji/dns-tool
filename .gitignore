@@ -1,0 +1,17 @@
+/.venv/
+__pycache__/
+*.py[cod]
+*.log
+*.sqlite*
+.DS_Store
+# Domain lists, zone exports and scan results describe real networks: they stay on this machine.
+/output/
+/reports/
+/exports/
+/private/
+/*.zone
+/*.csv
+/*.json
+/*.txt
+!/requirements.txt
+!/domains.example.txt

@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "result_info": {"page": 1, "total_pages": 1},
+  "result": [
+    {"name": "example.org", "type": "A", "proxied": true},
+    {"name": "shop.example.org", "type": "CNAME", "proxied": true},
+    {"name": "cdn.example.org", "type": "A", "proxied": true},
+    {"name": "outside-example.org", "type": "A", "proxied": false}
+  ]
+}

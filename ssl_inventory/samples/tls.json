@@ -1,0 +1,42 @@
+[
+  {
+    "fqdn": "portal.example.test", "layer": "direct", "port": 443, "cert_id": "portal",
+    "tls_version": "TLS1.2", "cipher_suites": ["TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"],
+    "key_exchange": ["P-384"], "signature_algorithms": ["RSA_PKCS1_SHA384"], "complete": true
+  },
+  {
+    "fqdn": "portal.example.test", "layer": "direct", "port": 443, "cert_id": "portal",
+    "tls_version": "TLS1.3", "cipher_suites": ["TLS_AES_256_GCM_SHA384"],
+    "key_exchange": ["P-384"], "signature_algorithms": ["RSA_PSS_RSAE_SHA384"], "complete": true
+  },
+  {
+    "fqdn": "legacy.example.test", "layer": "direct", "port": 443, "cert_id": "legacy",
+    "tls_version": "TLSv1.0", "cipher_suites": ["TLS_RSA_WITH_AES_128_CBC_SHA"],
+    "key_exchange": ["RSA-2048"], "signature_algorithms": ["RSA_PKCS1_SHA1"], "complete": true
+  },
+  {
+    "fqdn": "partial.example.test", "layer": "direct", "port": 443, "cert_id": "partial",
+    "tls_version": "TLS1.3", "cipher_suites": ["TLS_AES_256_GCM_SHA384"],
+    "key_exchange": [], "signature_algorithms": ["ECDSA_SECP384R1_SHA384"], "complete": false
+  },
+  {
+    "fqdn": "renew.example.test", "layer": "direct", "port": 443, "cert_id": "renew",
+    "tls_version": "TLS1.3", "cipher_suites": ["TLS_AES_256_GCM_SHA384"],
+    "key_exchange": ["secp384r1"], "signature_algorithms": ["ECDSA_SECP384R1_SHA384"], "complete": true
+  },
+  {
+    "fqdn": "shop.example.org", "layer": "edge", "port": 443, "cert_id": "shop-edge",
+    "tls_version": "TLS1.3", "cipher_suites": ["TLS_AES_128_GCM_SHA256", "TLS_AES_256_GCM_SHA384"],
+    "key_exchange": ["X25519", "P-256"], "signature_algorithms": ["ECDSA_SECP256R1_SHA256"], "complete": true
+  },
+  {
+    "fqdn": "shop.example.org", "layer": "origin", "port": 443, "cert_id": "shop-origin",
+    "tls_version": "TLS1.3", "cipher_suites": ["TLS_AES_256_GCM_SHA384"],
+    "key_exchange": ["ML-KEM-1024"], "signature_algorithms": ["ML-DSA-87"], "complete": true
+  },
+  {
+    "fqdn": "cdn.example.org", "layer": "edge", "port": 8443, "cert_id": "cdn-edge",
+    "tls_version": "TLS1.3", "cipher_suites": ["TLS_AES_256_GCM_SHA384"],
+    "key_exchange": ["P-384"], "signature_algorithms": ["RSA_PSS_RSAE_SHA384"], "complete": true
+  }
+]

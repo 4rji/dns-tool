@@ -1,0 +1,4 @@
+# Synthetic data only. Duplicate and trailing dot test normalization.
+example.test
+example.org
+Example.Test.

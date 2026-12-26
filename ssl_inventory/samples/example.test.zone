@@ -1,0 +1,13 @@
+$ORIGIN example.test.
+$TTL 3600
+@ IN SOA ns.example.test. admin.example.test. (1 3600 600 86400 3600)
+  IN NS ns.example.test.
+ns      IN A 192.0.2.10
+portal  IN A 192.0.2.11
+legacy  IN A 192.0.2.12
+partial IN A 192.0.2.13
+renew   IN AAAA 2001:db8::14
+www.dev IN CNAME portal
+dev     IN NS ns.example.test.
+*.apps  IN A 192.0.2.15
+_service._tcp IN SRV 1 10 443 portal

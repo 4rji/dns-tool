@@ -1,0 +1,9 @@
+fqdn,layer,port,provider,cert_id,issuer,key_algorithm,key_size,curve,certificate_signature,not_before,expiration_date,dns_names
+portal.example.test,direct,443,,portal,Example Issuing CA,RSA,3072,,RSA-SHA384,2026-09-01,2027-08-01,portal.example.test
+legacy.example.test,direct,443,,legacy,Example Issuing CA,RSA,2048,,RSA-SHA256,2025-09-01,2026-08-01,legacy.example.test
+partial.example.test,direct,443,,partial,Example Issuing CA,ECDSA,384,P-384,ECDSA-SHA384,2026-09-01,2027-08-01,partial.example.test
+renew.example.test,direct,443,,renew,Example Issuing CA,ECDSA,384,P-384,ECDSA-SHA384,2026-09-01,2026-12-30,renew.example.test
+shop.example.org,edge,443,Cloudflare,shop-edge,Example Edge CA,ECDSA,256,P-256,ECDSA-SHA256,2026-09-01,2027-08-01,*.example.org
+shop.example.org,origin,443,,shop-origin,Example PQ CA,ML-DSA-87,20736,,ML-DSA-87,2026-09-01,2027-08-01,shop.example.org
+cdn.example.org,edge,8443,Cloudflare,cdn-edge,Example Edge CA,RSA,4096,,RSA-SHA384,2026-09-01,2027-08-01,cdn.example.org
+,,,,san-only,Example Archive CA,RSA,2048,,RSA-SHA256,2026-09-01,2027-08-01,*.dev.example.test

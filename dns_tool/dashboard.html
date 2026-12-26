@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>DNS Tool · DNS &amp; SSL inventory{% if meta.sample %} · Synthetic data{% endif %}</title>
+<style>
+:root{--ink:#142135;--muted:#51617a;--paper:#f1f4f8;--line:#d8e0ea;--blue:#1a4dcc;--ok:#006747;--bad:#a23124;--unknown:#485b72}
+*{margin:0;box-sizing:border-box}
+body{font:15px/1.5 system-ui,sans-serif;background:var(--paper);color:var(--ink);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.wrap{width:min(1220px,92%);margin:auto}
+header{background:#11233e;color:white}
+header .wrap,footer,.tools,.tagline,.controls,.audit,.legend,.heading,summary{display:flex;align-items:center;gap:14px}
+header .wrap,.heading,footer,.tagline{justify-content:space-between}
+header .wrap{padding-block:17px;flex-wrap:wrap}
+.brand{font-size:20px;font-weight:690;letter-spacing:-.04em}
+.brand span{font-weight:450;letter-spacing:0;font-size:14px;color:#c4d3ed;border-left:1px solid #61718a;margin-left:16px;padding-left:16px}
+a{color:var(--blue);text-underline-offset:3px}
+header a,header button{font:550 14px/1 system-ui;color:white;background:none;border:1px solid #697d97;border-radius:6px;padding:13px 16px;text-decoration:none;cursor:pointer}
+header :is(a,button):hover{background:#274568}
+.tools{gap:8px}
+.sample{background:#ffda8a;color:#492c00;padding:5px 10px;font-size:12px;font-weight:700;border-radius:4px}
+.tagline{margin:30px 0 8px;color:var(--muted);font-size:13px;flex-wrap:wrap;gap:4px}
+.tagline b,.overline{letter-spacing:.08em;color:var(--blue);text-transform:uppercase;font-size:12px}
+h1,h2,h3{letter-spacing:-.035em;line-height:1.16}
+h1{font-size:clamp(34px,4vw,52px);font-weight:630}
+h2{font-size:24px;font-weight:625}
+h3{font-size:18px}
+.intro{color:var(--muted);font-size:16px;margin-top:10px}
+.coverage{margin:24px 0;padding:16px 20px;border:1px solid #ecd5ac;border-left:4px solid #c17f15;background:#fff9eb;border-radius:6px;color:#574320}
+.coverage p{margin-top:5px;font-size:14px}
+.audit{gap:24px;flex-wrap:wrap;margin-top:8px;font-size:14px}
+.audit span{font-weight:650}
+.panels,.comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.panel,.results{background:white;border:1px solid var(--line);border-radius:10px;overflow:clip}
+.panel{padding:20px}
+.panel p{color:var(--muted);font-size:13px;margin-top:4px}
+.stack{height:12px;margin:17px 0;display:flex;border-radius:3px;overflow:hidden;background:#dde4ed}
+.NON-COMPLIANT{--fg:var(--bad);--fill:#bb4433;--bg:#fff0ec}
+.COMPLIANT{--fg:var(--ok);--fill:#078560;--bg:#e5f5ee}
+.UNKNOWN{--fg:var(--unknown);--fill:#8c9db3;--bg:#eef2f7}
+.stack span{background:var(--fill)}
+.legend{justify-content:space-between;gap:8px;flex-wrap:wrap}
+.legend span{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--fg)}
+.legend b{font-size:18px}
+.legend span:before{content:"";width:9px;height:9px;background:var(--fill);border-radius:2px}
+.heading{margin:32px 0 14px}
+.heading p{color:var(--muted);font-size:14px}
+.controls{gap:10px;align-items:stretch;flex-wrap:wrap;margin-bottom:15px}
+label{display:grid;gap:4px;font-size:13px;font-weight:550;color:var(--muted);min-width:0}
+label:first-child{flex:2 1 188px}
+label:not(:first-child){flex:1 1 125px}
+button,input,select{font:inherit}
+.controls :is(input,select,button){min-width:0;width:100%;color:var(--ink);font-size:14px;background:white;padding:9px;border-radius:6px;border:1px solid #bac7d7;height:44px}
+.controls button{width:auto;align-self:end;color:var(--blue);cursor:pointer;font-weight:600;padding-inline:16px}
+.controls button:hover{background:#e5edff}
+:focus-visible{outline:3px solid #486af7;outline-offset:1px}
+.cols,summary{display:grid;grid-template-columns:minmax(0,1.85fr) 1fr 1fr 1fr 1fr 20px;gap:12px;align-items:center;padding:15px 20px}
+.cols{color:var(--muted);letter-spacing:.05em;text-transform:uppercase;font-weight:630;font-size:12px;background:#f8fafd}
+summary{cursor:pointer;list-style:none}
+summary:focus-visible{outline-offset:-4px}
+summary::-webkit-details-marker{display:none}
+summary:hover,details[open] summary{background:#f3f7ff}
+summary:after{content:"+";color:var(--blue);font:21px/1 monospace;justify-self:end}
+details[open] summary:after{content:"−"}
+details{border-top:1px solid var(--line)}
+summary small{color:var(--muted);display:block;font-size:13px;margin-top:3px}
+summary .alert{color:var(--bad)}
+.badge{display:inline-block;font-size:11px;font-weight:720;letter-spacing:.025em;padding:5px 8px;border-radius:5px;color:var(--fg);background:var(--bg)}
+.inside{padding:22px}
+.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 24px}
+dt,.label{font-weight:600;font-size:12px;color:var(--muted);margin-bottom:3px}
+dd{font-size:14px}
+code{font:13px/1.45 ui-monospace,Consolas,monospace}
+.config,.candidate,.sources{font-size:14px;background:#f6f8fb;margin-top:12px;padding:12px 14px;border-radius:5px}
+.sources{font-size:13px;color:#41536b}
+.comparison{margin-top:18px}
+.comparison article{border-top:3px solid var(--fill);padding:12px 0 2px;font-size:14px}
+.comparison article h3{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.comparison p,.comparison ul{margin-top:9px}
+ul{padding-left:20px}
+li+li{margin-top:4px}
+#empty{padding:24px;color:var(--muted)}
+.method{padding:22px 0;color:var(--muted);font-size:14px}
+.method p+p{margin-top:8px}
+footer{font-size:13px;color:var(--muted);flex-wrap:wrap;border-top:1px solid var(--line);padding:16px 0 26px}
+.mobile{display:none}
+[hidden]{display:none!important}
+@media screen and (max-width:1000px){
+.cols,summary{grid-template-columns:minmax(0,1.5fr) .75fr .9fr 1fr 1fr 16px;gap:6px;padding-inline:14px}
+.badge{font-size:10px;padding:5px}
+.controls label{flex:1 1 26%}
+.controls button{flex:1 1 26%}
+.panel{padding:14px}.legend span{font-size:12px}
+}
+@media screen and (max-width:800px){
+.panels,.comparison,.fields{grid-template-columns:1fr}
+.panels{gap:10px}
+.cols{display:none}
+summary{grid-template-columns:1fr 1fr 20px;padding:15px}
+summary strong{grid-column:1/3}
+summary:after{grid-column:3;grid-row:1}
+summary div:nth-of-type(3){grid-column:1}
+.mobile{display:block;color:var(--muted);font-size:12px;font-weight:550}
+header .wrap{gap:12px}
+.tools{width:100%;gap:6px}.tools :is(a,button){flex:1;text-align:center;padding:14px 2px;font-size:12px}
+.audit{gap:6px;display:grid}
+.heading{align-items:start;flex-wrap:wrap;gap:6px}
+.controls label,.controls button{flex:1 1 42%}
+.inside{padding:14px}
+.coverage{padding:13px}
+}
+@media print{
+ @page{size:A4;margin:13mm}
+ body{background:white;color:black;font-size:10pt}
+ .wrap{width:100%}
+ header{background:white;color:black}
+ .controls,.tools,.cols,.heading,summary:after,#empty{display:none!important}
+ details[hidden]{display:block!important}
+ .results{overflow:visible}
+ details{break-before:page}
+ summary{grid-template-columns:1.5fr .7fr 1fr 1fr 1fr;gap:6px;padding:14px 8px}
+ .badge{font-size:9px;padding:3px}.mobile{display:block;font-size:8pt;color:var(--muted)}
+ .method{padding:10px 0;font-size:9pt}footer{padding:6px 0;font-size:8pt}
+ .audit{gap:8px}
+ .comparison,.panels{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .inside{padding:10px}.tagline{margin-top:8px}
+ .stack,.badge,.sample{print-color-adjust:exact}
+ .config,.comparison article,.candidate,.sources,dd{font-size:9pt}
+}
+</style>
+</head>
+<body>
+<header>
+<div class="wrap"><div class="brand">DNS Tool<span>Cryptography inventory</span></div>
+{% if meta.sample %}<div class="sample">SYNTHETIC TEST DATA</div>{% endif %}
+<div class="tools"><a download href="inventory.csv">Export CSV</a><a download href="inventory.json">Export JSON</a><button id="print" hidden>Print report</button></div>
+</div>
+</header>
+<main class="wrap">
+<div class="tagline"><b>Offline assessment</b><time datetime="{{meta.as_of}}">{{meta.as_of|replace("T"," ")|replace("Z"," UTC")}}</time></div>
+<h1>DNS &amp; SSL inventory</h1>
+<p class="intro">{{meta.coverage.values()|sum(attribute='names')}} DNS names across {{meta.coverage|length}} zone{{'' if meta.coverage|length == 1 else 's'}}. The profiles below assess {{rows|length}} rows by hostname, deployment layer and certificate.</p>
+<div class="coverage">
+<strong>{% if meta.coverage.values()|sum(attribute='exported_owners') == 0 %}No DNS zone export supplied. Registration coverage is unknown.{% else %}Zone coverage depends on the supplied exports.{% endif %}</strong>
+<div class="audit">{% for zone,v in meta.coverage.items() %}<div><span>{{zone}}</span> &nbsp; {{v.exported_owners}} exported owners · {{v.names}} names in scope</div>{% endfor %}</div>
+{% for note in meta.notes %}<p>{{note}}</p>{% endfor %}
+{% for zone,v in meta.coverage.items() %}{% if v.delegations %}<p>Review child zone coverage for {{v.delegations|join(", ")}}.</p>{% endif %}{% endfor %}
+</div>
+<div class="panels">
+{% for profile in profiles %}
+<div class="panel"><h2>CNSA {{loop.index}}.0</h2>
+<p>{{"Classical TLS profile · RFC 9151" if loop.first else "Post-quantum TLS profile · IETF draft 07"}}</p>
+<div class="stack" aria-hidden="true">{% for status,count in meta.counts[profile].items() %}<span class="{{status}}" style="width:{{100 * count / rows|length}}%"></span>{% endfor %}</div>
+<div class="legend">{% for status,count in meta.counts[profile].items() %}<span class="{{status}}"><b>{{count}}</b> {{status|capitalize}}</span>{% endfor %}</div>
+</div>
+{% endfor %}
+</div>
+<div class="heading"><h2>Certificate and TLS evidence</h2><p id="shown" role="status">Select a row for findings and recommendations.</p></div>
+<form class="controls" id="filters" hidden>
+<label>Hostname or issuer<input type="search" id="search" placeholder="Search inventory"></label>
+<label>Zone<select id="zone"><option value="">All zones</option>{% for z in meta.coverage %}<option>{{z}}</option>{% endfor %}</select></label>
+<label>Layer<select id="layer"><option value="">All layers</option>{% for layer in ['edge','origin','direct','unknown'] %}<option value="{{layer}}">{{layer|capitalize}}</option>{% endfor %}</select></label>
+{% for p in profiles %}<label>CNSA {{loop.index}}.0<select id="{{p}}"><option value="">All results</option>{% for s in meta.counts[p] %}<option value="{{s}}">{{s|capitalize}}</option>{% endfor %}</select></label>{% endfor %}
+<button type="reset">Reset</button>
+</form>
+<div class="results">
+<div class="cols"><span>FQDN</span><span>Layer</span><span>Expiry (UTC)</span><span>CNSA 1.0</span><span>CNSA 2.0</span></div>
+{% for r in rows %}
+<details data-zone="{{r.zone}}" data-host="{{r.fqdn}} {{r.issuer or ''}}" data-layer="{{r.layer}}" data-v1="{{r.cnsa_1_0}}" data-v2="{{r.cnsa_2_0}}">
+<summary><strong>{{r.fqdn}}<small>{{r.key_algorithm or "Key unknown"}} {{r.curve or ""}}{% if r.key_size %} · {{r.key_size}} bits{% endif %}</small></strong>
+<div><span class="mobile">Layer</span>{{r.layer|capitalize}}{% if r.port != 443 %} :{{r.port}}{% endif %}<small>{{r.provider}}</small></div>
+<div><span class="mobile">Expiry (UTC)</span>{{r.expiration_date[:10] if r.expiration_date else "Unknown"}}
+{% if r.assessments.cnsa_1_0.warnings %}<small class="alert">Expires soon</small>{% elif "Expired certificate" in r.assessments.cnsa_1_0.findings %}<small class="alert">Expired</small>{% endif %}</div>
+{% for p in profiles %}<div><span class="mobile">CNSA {{loop.index}}.0</span><span class="badge {{r[p]}}">{{r[p]}}</span></div>{% endfor %}
+</summary>
+<div class="inside">
+<dl class="fields">
+{% for name,value in [
+('Certificate issuer', r.issuer), ('Key algorithm / curve', (r.key_algorithm or '') ~ (' / ' ~ r.curve if r.curve else '')),
+('Key size (bits)', r.key_size), ('Valid from', r.not_before), ('Expiration date', r.expiration_date),
+('Certificate signature', r.certificate_signature), ('DNS names on certificate', (r.dns_names or [])|join(', ')),
+('Certificate ID', r.cert_id), ('DNS evidence', r.dns_records|join(', '))] %}
+<div><dt>{{name}}</dt><dd>{{value or "Unknown"}}</dd></div>
+{% endfor %}
+</dl>
+{% for c in r.configurations %}
+<div class="config"><b>{{c.tls_version or "TLS version unknown"}}</b> · {{'Complete configuration declared' if c.complete else 'Partial evidence'}}<br>
+Cipher suites &nbsp; <code>{{c.cipher_suites|join(', ') or 'Unknown'}}</code><br>
+Key exchange &nbsp; <code>{{c.key_exchange|join(', ') or 'Unknown'}}</code><br>
+Handshake signatures &nbsp; <code>{{c.signature_algorithms|join(', ') or 'Unknown'}}</code></div>
+{% else %}<div class="config">TLS version, cipher suites, key exchange and handshake signatures are unknown.</div>{% endfor %}
+{% for c in r.san_candidates %}
+<div class="candidate"><b>Unconfirmed SAN match</b> · {{c.issuer or 'Unknown issuer'}} · {{c.expiration_date or 'Unknown expiry'}}<br>
+<code>{{c.cert_id}}</code> · {{c.source}}<br>This certificate covers the name. Deployment here is unverified.</div>
+{% endfor %}
+{% if r.candidate_flags %}<div class="candidate"><b>Certificate-only findings</b>
+<ul>{% for issue in r.candidate_flags %}<li>{{issue}}</li>{% endfor %}</ul></div>{% endif %}
+<div class="comparison">
+{% for p in profiles %}{% set assessment=r.assessments[p] %}
+<article class="{{r[p]}}"><h3>CNSA {{loop.index}}.0 <span class="badge {{r[p]}}">{{r[p]}}</span></h3>
+{% if assessment.findings or assessment.warnings %}<ul>{% for reason in assessment.findings + assessment.warnings %}<li>{{reason}}</li>{% endfor %}</ul>{% endif %}
+{% if assessment.missing %}<p><strong>Missing evidence</strong> · {{assessment.missing|join(', ')}}</p>{% endif %}
+<p><strong>Recommendation</strong></p><ul>{% for action in assessment.recommendations %}<li>{{action}}</li>{% endfor %}</ul></article>
+{% endfor %}
+</div>
+<div class="sources">Sources · {{r.sources|join(' · ') or 'No direct evidence supplied'}}</div>
+</div>
+</details>
+{% endfor %}
+<p id="empty" hidden>No rows match these filters.</p>
+</div>
+<div class="method">
+<p><b>How to read the results.</b> A documented policy violation takes precedence over a gap. A pass requires complete evidence for the configured checks. Expiry warnings start {{meta.expiry_warning_days}} days before expiration. Counts and exports cover the full inventory.</p>
+<p>Policy checks cover the reported settings only. They cannot establish full CNSA certification. The CNSA 2.0 TLS profile is a work in progress. See the <a href="https://www.nsa.gov/Cybersecurity/Post-Quantum-Cryptography-Resource-Hub/">NSA advisory</a>, <a href="https://www.rfc-editor.org/rfc/rfc9151.html">RFC 9151</a> and <a href="https://datatracker.ietf.org/doc/html/draft-becker-cnsa2-tls-profile-07">draft 07</a>.</p>
+</div>
+<footer><span>{{meta.policy_revision}}</span><span>Policy SHA-256 · {{meta.policy_sha256[:16]}}</span></footer>
+</main>
+<script>
+'use strict';
+const downloads={{downloads|tojson}};
+if('DecompressionStream' in window){
+ for(const link of document.querySelectorAll('a[download]')){
+   const ext=link.getAttribute('href').split('.').pop();
+   link.addEventListener('click',async event=>{
+     event.preventDefault();
+     const bytes=Uint8Array.from(atob(downloads[ext]),ch=>ch.charCodeAt(0));
+     const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+     const file=new Blob([await new Response(stream).arrayBuffer()],{type:ext==='csv'?'text/csv':'application/json'});
+     const target=document.createElement('a');
+     target.download='inventory.'+ext;
+     target.href=URL.createObjectURL(file);
+     document.body.append(target);target.click();target.remove();
+     setTimeout(()=>URL.revokeObjectURL(target.href),10000);
+   });
+ }
+}
+const get=id=>document.getElementById(id);
+const form=get('filters'), rows=[...document.querySelectorAll('details')];
+function filter(){
+ const needle=get('search').value.toLowerCase().trim();
+ const match=(id,text)=>!get(id).value||get(id).value===text;
+ let count=0;
+ for(const row of rows){
+   const d=row.dataset;
+   row.hidden=!(d.host.toLowerCase().includes(needle)&&match('zone',d.zone)&&match('layer',d.layer)&&match('cnsa_1_0',d.v1)&&match('cnsa_2_0',d.v2));
+   if(!row.hidden)count++;
+ }
+ get('empty').hidden=count!==0;
+ get('shown').textContent=count+' of '+rows.length+' rows · Select a row for details';
+}
+form.hidden=get('print').hidden=false;
+form.addEventListener('submit',e=>e.preventDefault());
+form.addEventListener('input',filter);
+form.addEventListener('reset',()=>setTimeout(filter,0));
+get('print').onclick=()=>window.print();
+let saved;
+window.onbeforeprint=()=>{saved??=rows.map(r=>r.open);rows.forEach(r=>r.open=true)};
+window.onafterprint=()=>{if(saved)rows.forEach((r,i)=>r.open=saved[i]);saved=null};
+filter();
+</script>
+</body>
+</html>
