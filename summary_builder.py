@@ -93,7 +93,7 @@ def color(domain):
 
 
 def domain_of(name):
-    name = name.lower().rstrip(".").lstrip("*.")
+    name = re.sub(r"(:\d+)?( \(origin\))?$", "", name.lower()).rstrip(".").lstrip("*.")  # findings add ":993"
     found = [d for d in DOMAINS if name == d or name.endswith("." + d)]
     return max(found, key=len) if found else None
 
@@ -127,7 +127,9 @@ SEC = sections(FINDINGS)
 TITLES = {"1": "Hosts that answer with another organization's certificate",
           "2": "Fixed addresses without a usable service", "3": "Certificates expired or about to expire",
           "4": "Certificates that do not cover their hostname", "6": "Mail records", "7": "Broken aliases",
-          "8": "Internal addresses in public DNS", "9": "CNSA"}
+          "8": "Internal addresses in public DNS", "9": "CNSA", "10": "Name servers that give away the whole zone"}
+KNOWN_SECTIONS = {*TITLES.values(), "Services that accept TLS 1.1 or older", "Notes"}  # TLS 1.1 comes from inventory.csv
+UNCLASSIFIED = [f"The section \u201c{t}\u201d of findings.md is not shown on this page." for t in SEC if t not in KNOWN_SECTIONS]
 SEC = {**SEC, **{k: SEC.get(v, "") for k, v in TITLES.items()}}  # the old numbers stay as short names
 WINDOW = re.search(r"Scanned from outside on (\S+?),(?: from \S+,)? (\S+) to (\S+) UTC", FINDINGS)
 PORTS = re.search(r"TLS was tested on ports ([^,]+(?:, [0-9]+)*)", FINDINGS)
@@ -146,6 +148,8 @@ for host in dict.fromkeys(ticks(SEC.get("4", ""))):
     per[domain_of(host)]["mismatch"].append(host)
 for host, ip in re.findall(r"`([^`]+)` \(([^)]+)\)", SEC.get("8", "")):
     per[domain_of(host)]["private"].append((host, ip))
+for zone, server, address, names in table(SEC.get("10", "")):
+    per[domain_of(zone)]["axfr"].append((zone, server, address, names))
 MAIL = {row[0]: row for row in table(SEC.get("6", "")) if len(row) == 5}
 REGISTRATION = {d: date for date, d in re.findall(r"(\d{4}-\d\d-\d\d) \(`([^`]+)`\)", SEC.get("6", ""))}
 MAIL_NOTES = {d: re.sub(r"`", "", m.group(0)) for m in
@@ -163,6 +167,18 @@ HOST = {r["hostname"]: r for r in HOSTS}
 BY_DOMAIN = defaultdict(list)
 for r in HOSTS:
     BY_DOMAIN[domain_of(r["hostname"]) or r["domain"]].append(r)
+# Aliases whose TLS handshake fails: findings.md lists only the names without an alias (fixed addresses).
+listed = {h for found in per.values() for h in found["fixed"]}
+for r in HOSTS:
+    if r["state"] == "live, TLS handshake fails" and r["hostname"] not in listed:
+        per[domain_of(r["hostname"])]["handshake"].append((r["hostname"], r["alias"]))
+KNOWN_STATES = {"live, TLS", "live, TLS handshake fails", "live, no TLS", "private address", "broken alias",
+                "address used by another organization", "no longer exists", "exists, no address", "no DNS answer",
+                "certificate wildcard"}
+UNCLASSIFIED += [f"{n} names have the state \u201c{s}\u201d, which has no rule." for s, n in
+                 Counter(r["state"] for r in HOSTS).items() if s not in KNOWN_STATES]
+UNCLASSIFIED += [f"{kind}: {', '.join(x if isinstance(x, str) else x[0] for x in found)} (outside the listed domains)."
+                 for d in list(per) if d not in DOMAINS for kind, found in per[d].items() if found]
 SOURCES = {"scope": "the requested list", "previous-scan": "earlier scans", "ct": "certificate transparency logs",
            "wordlist": "a word list", "subfinder": "subfinder", "zone": "zone exports", "export": "DNS exports",
            "origins": "the origins file", "san": "names inside the certificates found",
@@ -332,6 +348,112 @@ TOTAL = {k: sum(STATS[d][k] for d in DOMAINS) for k in
          ("names", "addressed", "services", "rsa", "p256", "otherkey", "badsuite", "legacy", "ok1", "ok2")}
 
 
+# ------------------------------------------------------ what needs attention
+# Each rule returns {column: reason}. A domain with a reason is red in that table and its "?" lists the reasons.
+def and_or(items, word):
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} {word} {items[-1]}"
+
+
+def allowed_keys(profile):
+    return [x for alg, rule in POLICY[profile]["keys"].items() for x in
+            ([f"RSA {b}" for b in rule["bits"]] if alg == "RSA" else
+             [f"ECDSA {c}" for c in rule.get("curves", [])] if alg == "ECDSA" else [alg])]
+
+
+def cnsa_reasons(d):
+    """Red: a certificate key outside the CNSA lists, or TLS 1.1 or older."""
+    s, why = STATS[d], {}
+    count = Counter(x["key"] for x in s["svc"] if key_class(x["key"]) == "no")
+    first = [k for k in ("RSA-2048", "ECDSA P-256") if k in count]
+    keys = first + sorted(k for k in count if k not in first)
+    if keys:
+        used = [f"{num(count[k])} {'service uses' if count[k] == 1 else 'services use'} "
+                f"a{'n' if k[0] in 'AEIMOR' else ''} {k} certificate" for k in keys]
+        why["key"] = (f"{and_or(used, 'and')}. {'That key is not' if len(keys) == 1 else 'Neither key is' if len(keys) == 2 else 'None of them is'}"
+                      f" on the CNSA lists. Reissue with {and_or(allowed_keys('cnsa_1_0'), 'or')} for CNSA 1.0, "
+                      f"or with {and_or(allowed_keys('cnsa_2_0'), 'or')} for CNSA 2.0.")
+    if s["legacy"]:
+        why["legacy"] = (f"{num(s['legacy'])} {'service accepts' if s['legacy'] == 1 else 'services accept'} TLS 1.1 or older. "
+                         "Require TLS 1.2 or newer.")
+    if why:
+        if s["badsuite"]:
+            why["suites"] = (f"{num(s['badsuite'])} {'service also offers' if s['badsuite'] == 1 else 'services also offer'} "
+                             "cipher suites that are not on the CNSA list.")
+        why["configs"] = f"{plural(s['configs'], 'configuration')} to fix."
+    return why
+
+
+def dmarc_policy(d):
+    """Own policy, or the one inherited from the closest parent domain in the scan."""
+    while d:
+        if d in MAIL and MAIL[d][3] != "missing":
+            return MAIL[d][3]
+        d = d.partition(".")[2]
+    return "missing"
+
+
+def finding_reasons(d):
+    """Red: at least one finding outside CNSA."""
+    p, why = per[d], {}
+
+    def names(items):
+        items = sorted(x if isinstance(x, str) else x[0] for x in items)
+        return f": {', '.join(items)}." if len(items) <= 4 else "."
+
+    def several(key, one, many, text):
+        if p[key]:
+            why[key] = [f"{num(len(p[key]))} {one if len(p[key]) == 1 else many}{names(p[key])} {text}"]
+
+    if p["third"]:
+        why["third"] = [f"{h} ({a}) answers with the certificate of {i}. If the address is no longer yours, whoever holds "
+                        "it can publish content under your name." for h, a, i, _ in p["third"]]
+    if p["axfr"]:
+        why["axfr"] = [f"{server} gives a full copy of the zone {zone} to anybody who asks. Allow zone transfers only to "
+                       "your secondary servers." for zone, server, _, _ in p["axfr"]]
+    if p["expiring"]:
+        why["expiring"] = [f"The certificate of {h} {'expired' if 'expired' in v else 'expires'} on {v.split()[0]}. "
+                           "Check why it was not renewed." for h, v, _ in p["expiring"]]
+    several("aliases", "alias points to a target that does not work", "aliases point to a target that does not work",
+            "If somebody else can register the target, they take over the hostname.")
+    several("fixed", "fixed address has no usable service", "fixed addresses have no usable service",
+            "If an address was released, another customer of the provider can get it.")
+    several("mismatch", "certificate does not cover the hostname", "certificates do not cover the hostname",
+            "Browsers show a warning.")
+    several("handshake", "alias answers but its TLS handshake fails", "aliases answer but their TLS handshake fails",
+            "Check that the service is still yours and in use.")
+    if p["private"]:
+        why["private"] = [f"{h} publishes the private address {ip} in public DNS. Move the record to internal DNS."
+                          for h, ip in p["private"]]
+    if d in MAIL:
+        receives, spf, dmarc = MAIL[d][1:4]
+        if spf.startswith("broken"):
+            why["spf"] = [f"The SPF record is {spf}."]
+        elif spf.startswith("missing") and (receives == "yes" or dmarc_policy(d) in ("missing", "none")):
+            why["spf"] = ["There is no SPF record." + ("" if receives == "yes" else " The domain receives no mail: publish v=spf1 -all.")]
+        elif spf in ("ends in +all", "ends in all"):
+            why["spf"] = [f"The SPF record {spf}, so any server can send mail in its name."]
+        policy = dmarc_policy(d)
+        if policy in ("missing", "none") or policy.startswith("broken"):
+            text = {"missing": "The scan found no DMARC policy for this name or a parent domain",
+                    "none": "The DMARC policy is none"}.get(policy, f"The DMARC record is {policy}")
+            why["dmarc"] = [text + ", so receivers are not told to block forged mail."]
+    return why
+
+
+def why_button(title, reasons, rule=False):
+    label = f"What red means: {title}" if rule else f"Why {title} needs attention"
+    return (f'<button type="button" class="why{" rule" if rule else ""}" aria-label="{e(label)}" '
+            f'data-title="{"What red means here" if rule else e(title)}" data-why="{e(chr(10).join(reasons))}">?</button>')
+
+
+CNSA_WHY = {d: cnsa_reasons(d) for d in DOMAINS}
+FINDING_WHY = {d: finding_reasons(d) for d in DOMAINS}
+
+
+def red(on):
+    return " attn" if on else ""
+
+
 # ------------------------------------------------------------- overview
 def overview():
     t = TOTAL
@@ -366,22 +488,34 @@ def overview():
 
     rows = []
     for d in DOMAINS:
-        s = STATS[d]
+        s, why = STATS[d], CNSA_WHY[d]
         total = max(s["services"], 1)
         bar = (f'<div class="bar" title="{s["rsa"]} RSA-2048, {s["p256"]} ECDSA P-256">'
                f'<i class="rsa" style="width:{100 * s["rsa"] / total:.1f}%"></i>'
                f'<i class="p256" style="width:{100 * s["p256"] / total:.1f}%"></i></div>')
         tag = '<span class="tag">Requested</span>' if d in PRIMARY else ""
         rows.append(f'''<tr class="{'primary' if d in PRIMARY else ''}" style="--d:{color(d)}">
-  <td class="dn"><a href="#{slug(d)}">{dom_dot(d)}{e(d)}</a>{tag}</td>
-  <td class="n">{num(s["services"])}</td><td class="n">{link_count(s["rsa"], slug(d) + "-services")}</td>
-  <td class="n">{link_count(s["p256"], slug(d) + "-services")}</td><td>{bar}</td>
-  <td class="n">{num(s["badsuite"])}</td><td class="n">{num(s["legacy"])}</td>
+  <td class="dn{red(why)}"><a href="#{slug(d)}">{dom_dot(d)}{e(d)}</a>{why_button(d, why.values()) if why else ""}{tag}</td>
+  <td class="n">{num(s["services"])}</td><td class="n{red(s["rsa"])}">{link_count(s["rsa"], slug(d) + "-services")}</td>
+  <td class="n{red(s["p256"])}">{link_count(s["p256"], slug(d) + "-services")}</td><td>{bar}</td>
+  <td class="n">{num(s["badsuite"])}</td><td class="n{red(s["legacy"])}">{num(s["legacy"])}</td>
   <td class="n"><a href="#{slug(d)}-configs">{num(s["configs"])}</a></td>
   <td class="n">{s["ok1"]} / {s["ok2"]}</td></tr>''')
+    rule = ["The domain has a certificate key that is not on the CNSA lists, such as RSA-2048 or ECDSA P-256, or a service "
+            "that accepts TLS 1.1 or older."]
+    if t["badsuite"]:
+        rule.append(f"{'Every TLS service also offers' if t['badsuite'] == t['services'] else 'Some services also offer'} cipher "
+                    "suites that are not on the CNSA list. That alone is not marked in red, but it does not meet CNSA.")
+    if any(not STATS[d]["services"] for d in DOMAINS):
+        rule.append("Domains with 0 TLS services could not be rated.")
+    if UNCLASSIFIED:
+        print("NOT CLASSIFIED:", *UNCLASSIFIED, sep="\n  ", file=sys.stderr)
+        out.append('<section class="card"><h2>Not classified</h2><p class="lead">The scan has results that this page has no '
+                   'rule for. Check them in findings.md and hosts.csv.</p><ul class="plain">'
+                   + "".join(f'<li class="attn-text">{e(x)}</li>' for x in UNCLASSIFIED) + "</ul></section>")
     out.append(f'''
 <section class="card">
-  <h2>CNSA results by domain</h2>
+  <h2>CNSA results by domain{why_button("CNSA results", rule, True)}</h2>
   <p class="lead">{"The requested domains come first. " if PRIMARY else ""}A configuration is a set of services with the same
   certificate key, TLS versions, cipher suites and key exchange groups; fixing one fixes all its services.</p>
   <div class="scroll"><table class="grid">
@@ -397,19 +531,29 @@ def overview():
 
     cols = [("third", "Another organization's certificate"), ("aliases", "Broken aliases"),
             ("fixed", "Fixed address, no service"), ("expiring", "Expired or expiring certificate"),
-            ("mismatch", "Certificate does not cover the name"), ("private", "Private address in public DNS")]
+            ("mismatch", "Certificate does not cover the name"), ("private", "Private address in public DNS"),
+            ("handshake", "TLS handshake fails")]
+    if any(per[d]["axfr"] for d in DOMAINS):
+        cols.append(("axfr", "Zone given to anybody"))
     rows = []
     for d in DOMAINS:
-        cells = "".join(f'<td class="n">{link_count(len(per[d][k]), f"{slug(d)}-{k}")}</td>' for k, _ in cols)
+        why = FINDING_WHY[d]
+        cells = "".join(f'<td class="n{red(k in why)}">{link_count(len(per[d][k]), f"{slug(d)}-{k}")}</td>' for k, _ in cols)
         mail = MAIL.get(d)
         spf = e(mail[2]) if mail else "—"
         dmarc = e(mail[3]) if mail else "—"
-        rows.append(f'<tr style="--d:{color(d)}"><td class="dn"><a href="#{slug(d)}-other">{dom_dot(d)}{e(d)}</a></td>'
-                    f'{cells}<td class="small">{spf}</td><td class="small">{dmarc}</td></tr>')
+        rows.append(f'<tr style="--d:{color(d)}"><td class="dn{red(why)}"><a href="#{slug(d)}-other">{dom_dot(d)}{e(d)}</a>'
+                    f'{why_button(d, [x for v in why.values() for x in v]) if why else ""}</td>{cells}'
+                    f'<td class="small{red("spf" in why)}">{spf}</td><td class="small{red("dmarc" in why)}">{dmarc}</td></tr>')
     totals = "".join(f'<td class="n"><b>{num(sum(len(per[d][k]) for d in DOMAINS))}</b></td>' for k, _ in cols)
+    rule = ["The domain has at least one finding in this table. The red cells show which."]
+    if MAIL:
+        rule.append("A missing SPF or DMARC record is not marked when a parent domain already has a DMARC policy that blocks "
+                    "forged mail and the name receives no mail.")
+    rule.append("The ? next to each domain explains the reason.")
     out.append(f'''
 <section class="card">
-  <h2>Other DNS and TLS findings by domain</h2>
+  <h2>Other DNS and TLS findings by domain{why_button("other findings", rule, True)}</h2>
   <p class="lead">Found in the same scan. Each number opens the list in the domain's tab.</p>
   <div class="scroll"><table class="grid">
   <thead><tr><th>Domain</th>{"".join(f'<th class="n">{e(t)}</th>' for _, t in cols)}<th>SPF</th><th>DMARC</th></tr></thead>
@@ -620,6 +764,19 @@ def other_findings(d):
         block("mismatch", "Certificates that do not cover their hostname",
               "reissue the certificate with the hostname, or remove the name. Browsers show a warning.",
               names(p["mismatch"]))
+    if p["handshake"]:
+        rows = "".join(f'<tr><td class="mono">{e(h)}</td><td class="mono small">{e(a)}</td></tr>' for h, a in p["handshake"])
+        block("handshake", "Aliases whose TLS handshake fails",
+              "check that the service they point to is still yours and in use. If it is not, delete the alias.",
+              f'<div class="scroll"><table class="grid"><thead><tr><th>Hostname</th><th>Points to</th></tr></thead>'
+              f'<tbody>{rows}</tbody></table></div>')
+    if p["axfr"]:
+        rows = "".join(f'<tr><td class="mono">{e(z)}</td><td class="mono">{e(s)}</td><td class="mono">{e(a)}</td>'
+                       f'<td class="n">{e(n)}</td></tr>' for z, s, a, n in p["axfr"])
+        block("axfr", "Name servers that give away the whole zone",
+              "allow zone transfers only to your secondary servers, by address or with a TSIG key.",
+              f'<div class="scroll"><table class="grid"><thead><tr><th>Zone</th><th>Name server</th><th>Address</th>'
+              f'<th class="n">Names received</th></tr></thead><tbody>{rows}</tbody></table></div>')
     legacy = [x for x in STATS[d]["svc"] if x["legacy"]]
     if legacy:
         p["legacy"] = legacy
@@ -778,6 +935,17 @@ footer{color:var(--muted);font-size:13px;text-align:center;padding:10px 0 30px}
 dl{grid-template-columns:1fr}nav.tabs{flex-wrap:nowrap;overflow-x:auto}nav.tabs a{flex:none}
 .chip{max-width:100%;overflow-wrap:anywhere}}
 @media print{nav.tabs{display:none}.js .panel[hidden]{display:block}details{display:block}}
+td.dn.attn>a,td.n.attn,td.n.attn a,td.small.attn,.attn-text{color:var(--alert);font-weight:600}
+.grid td.attn{background:color-mix(in srgb,var(--alert) 8%,var(--panel))}
+.why{width:18px;height:18px;padding:0;margin-left:7px;border-radius:50%;border:1px solid var(--alert);background:var(--panel);color:var(--alert);
+font:700 11px/1 system-ui,sans-serif;cursor:help;vertical-align:1px}
+.why.rule{border-color:var(--muted);color:var(--muted)}
+.why:hover,.why:focus-visible,.why[aria-describedby]{background:var(--alert);color:var(--panel)}
+.why.rule:hover,.why.rule:focus-visible,.why.rule[aria-describedby]{background:var(--muted)}
+#why{position:fixed;z-index:20;width:max-content;max-width:min(400px,calc(100vw - 24px));padding:10px 14px;border-radius:9px;background:var(--panel);
+color:var(--ink);border:1px solid var(--line);box-shadow:0 6px 24px rgba(0,0,0,.22);font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}
+#why ul{margin:4px 0 0;padding-left:17px}#why li{margin:4px 0}
+:root{--alert:#c62828}@media (prefers-color-scheme:dark){:root{--alert:#ff8a80}}
 """
 
 JS = """
@@ -799,6 +967,24 @@ document.querySelectorAll('input[data-filter]').forEach(i=>i.addEventListener('i
   const q=i.value.trim().toLowerCase();
   document.querySelectorAll('#'+i.dataset.filter+' tbody tr').forEach(r=>r.hidden=q&&!r.textContent.toLowerCase().includes(q));
 }));
+// "?" buttons: hover, focus or tap shows the reason
+const why=document.body.appendChild(Object.assign(document.createElement('div'),{id:'why',role:'tooltip',hidden:true}));
+let whyFor=null;
+function hideWhy(){if(whyFor)whyFor.removeAttribute('aria-describedby');whyFor=null;why.hidden=true}
+function showWhy(b){
+  hideWhy();whyFor=b;b.setAttribute('aria-describedby','why');
+  const t=document.createElement('b'),u=document.createElement('ul');t.textContent=b.dataset.title;
+  b.dataset.why.split('\\n').forEach(x=>u.appendChild(document.createElement('li')).textContent=x);
+  why.replaceChildren(t,u);why.hidden=false;
+  const r=b.getBoundingClientRect(),h=why.offsetHeight,below=r.bottom+8+h<=innerHeight;
+  why.style.left=Math.max(12,Math.min(r.left-14,innerWidth-why.offsetWidth-12))+'px';
+  why.style.top=(below?r.bottom+8:Math.max(8,r.top-h-8))+'px';
+}
+document.querySelectorAll('.why').forEach(b=>{
+  b.addEventListener('mouseenter',()=>showWhy(b));b.addEventListener('mouseleave',hideWhy);
+  b.addEventListener('focus',()=>showWhy(b));b.addEventListener('blur',hideWhy);b.addEventListener('click',()=>showWhy(b));
+});
+addEventListener('keydown',ev=>{if(ev.key==='Escape')hideWhy()});addEventListener('scroll',hideWhy,true);
 """
 
 
