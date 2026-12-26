@@ -99,8 +99,8 @@ page once. It never logs in, crawls websites or tries other paths. An address th
 
 ## Web fingerprint
 
-The full scan includes it: the dashboard shows the main software of each host in the "Web" column of "All names", and a
-click opens the rest. To run only this part:
+The full scan includes it. The "Technology" column of the dashboard shows the most used application and web server of each
+domain in the overview, and the ones of each host in "All names". A click opens the rest. To run only this part:
 
 ```sh
 ./run.sh domains.txt -fp

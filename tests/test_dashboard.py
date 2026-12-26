@@ -114,8 +114,28 @@ class DashboardTest(unittest.TestCase):
         why = self.reasons(page, "Other DNS and TLS findings by domain")["example.com"].split("\n")
         self.assertEqual(sum("The certificate of" in line for line in why), 80)
         self.assertRegex(page, r"#why\{[^}]*max-height:\d+vh")
-        self.assertRegex(page, r"#why ul\{[^}]*overflow-y:auto")
+        self.assertRegex(page, r"#why \.body\{[^}]*overflow-y:auto")
         self.assertIn("why.showModal()", page)  # the browser places it, closes it with Esc and gives the focus back
+        self.assertIn("peekWhy(b)", page)  # and the mouse on the "?" is enough to read it
+
+    def test_each_reason_has_its_color_and_marks_the_problem(self):
+        findings = ("## 1. Certificates expired or about to expire (2)\n\n| Hostname | Valid until | Issuer |\n| --- | --- | --- |\n"
+                    "| `soon.example.com` | 2026-12-30 | R11 |\n| `late.example.com` | 2026-12-20 (expired) | R11 |\n\n"
+                    "## 2. Hosts that answer with another organization's certificate (1)\n\n"
+                    "| Hostname | Address | Certificate issued to | Valid until |\n| --- | --- | --- | --- |\n"
+                    "| `old.example.com` | 8.8.8.8 | <i>other</i> & co | 2027-02-18 |\n\n## 3. CNSA")
+        page = self.build(CLEAN.replace("## 1. CNSA", findings))
+        start = page.index("<h2>Other DNS and TLS findings by domain")
+        box = re.search(r'data-title="example\.com".*?<template>(.*?)</template>', page[start:], re.S)[1]
+        self.assertEqual(re.findall(r'<section class="pt (\w+)"><h4>(.*?)</h4>', box), [
+            ("bad", "Another organization&#x27;s certificate"), ("bad", "Expired certificate"), ("warn", "Certificate about to expire")])
+        self.assertIn("<code>late.example.com</code> expired on <b>2026-12-20</b>.", box)
+        self.assertIn("<b>&lt;i&gt;other&lt;/i&gt; &amp; co</b>", box)  # text of the scan never becomes markup
+        self.assertEqual(self.reasons(page, "Other DNS and TLS findings by domain")["example.com"].split("\n"), [
+            "old.example.com (8.8.8.8) answers with the certificate of <i>other</i> & co. If the address is no longer yours, "
+            "whoever holds it can publish content under your name.",
+            "The certificate of late.example.com expired on 2026-12-20. Check its renewal and deployment.",
+            "The certificate of soon.example.com expires on 2026-12-30. Check its renewal and deployment."])
 
     @staticmethod
     def web(fqdn, software=(), port=443, status=200, title="", **more):
@@ -132,7 +152,7 @@ class DashboardTest(unittest.TestCase):
         cells = {name: cell for name, cell in re.findall(
             r'<td class="mono">([^<]+)</td>.*?<td class="small webcol">(.*?)</td>', page, re.S)}
         shown = {name: html.unescape(re.sub(r"<[^>]+>", "", cell)) for name, cell in cells.items()}
-        self.assertEqual(shown["shop.example.com"], "WordPress 6.4, PHP 8.1 +2")
+        self.assertEqual(shown["shop.example.com"], "WordPress 6.4, nginx +2")  # the web server goes before the language
         self.assertEqual(shown["edge.example.com"], "“Sign in” +1")  # the Hosting column already says Cloudflare
         self.assertEqual(shown["none.example.com"], "")
         self.assertNotIn("Cloudflare Cloudflare", page)
@@ -141,9 +161,32 @@ class DashboardTest(unittest.TestCase):
                                   "Web server: nginx", "Library: jQuery 3.7.1"])
         self.assertIn("one visit to each home page", page)
 
-    def test_a_scan_without_the_fingerprint_has_no_web_column(self):
+    def test_the_overview_tells_the_technology_of_each_domain(self):
+        apache, wordpress = ("Apache", "2.4.57", "Web server"), ("WordPress", "6.4", "CMS")
+        software = {"a.example.com": [wordpress, ("PHP", "8.1", "Language"), apache], "b.example.com": [wordpress, apache],
+                    "c.example.com": [("WordPress", "5.9", "CMS"), ("nginx", "", "Web server")],
+                    **{f"n{i}.example.com": [("nginx", "1.24.0", "Web server")] for i in range(9)}}
+        order = ["WordPress", "PHP", "Apache", "nginx"]
+        sites = [self.web(name, found) for name, found in software.items()]
+        for item in (x for site in sites for x in site["software"]):
+            item["order"] = order.index(item["name"])
+        page = self.build(hosts=[self.host(name) for name in software], web=sites)
+        table = page[page.index("<h2>CNSA results by domain"):]
+        cells = re.findall(r'<td class="small webcol">(.*?)</td>', table[:table.index("</table>")], re.S)
+        text = [html.unescape(re.sub(r"<template>.*?</template>|<[^>]+>", "", cell)) for cell in cells]
+        self.assertEqual(text, ["WordPress, nginx +2", "—"])  # example.org has no web service
+        detail = html.unescape(re.search(r'data-why="([^"]*)"', cells[0])[1]).split("\n")
+        self.assertEqual(detail, [
+            "WordPress 6.4: a.example.com, b.example.com", "WordPress 5.9: c.example.com", "PHP 8.1: a.example.com",
+            "nginx 1.24.0: " + ", ".join(f"n{i}.example.com" for i in range(8)) + " and 1 more",
+            "nginx: c.example.com", "Apache 2.4.57: a.example.com, b.example.com"])
+        self.assertEqual(re.findall(r"<h4>(.*?)</h4>", cells[0]), ["CMS", "Language", "Web server"])
+        self.assertIn("<br>Technology: <button", page[page.index('id="panel-example-com"'):])
+
+    def test_a_scan_without_the_fingerprint_has_no_technology_column(self):
         page = self.build()
-        self.assertNotIn("<th>Web</th>", page)
+        self.assertNotIn("<th>Technology</th>", page)
+        self.assertIn("this scan ran without the web fingerprint", page)
         self.assertIn("DNS lookups and TLS handshakes only.", page)
 
     def test_results_without_a_rule_are_told(self):

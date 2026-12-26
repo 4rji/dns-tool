@@ -49,7 +49,7 @@ These are design decisions, not errors:
 - Only services with a completed TLS handshake are rated. `UNKNOWN` rows of the scanner are not in the CNSA table.
 - Behind a CDN the result describes the CDN.
 - Names that no longer exist or have no address are listed under "All names" and are not findings.
-- The "Web" column of "All names" is part of the inventory. Old software, a login page or a missing header is not a finding
+- The "Technology" columns are part of the inventory. Old software, a login page or a missing header is not a finding
   of this report, and software that a page does not show is not an omission.
 
 ## Checks

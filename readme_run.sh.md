@@ -106,7 +106,8 @@ conservar.
 ## Fingerprint web
 
 Dice qué software y qué versión responde en cada host: CMS, aplicaciones, frameworks, servidores, CDN… En el dashboard es
-la columna «Web» de «All names»: muestra lo principal y al hacer clic se abre el resto.
+la columna «Technology»: en el resumen, la aplicación y el servidor web más usados de cada dominio; en «All names», los de
+cada host. Al hacer clic se abre el resto.
 
 Con `-fp` hace solo esto, sobre los nombres de la lista, su `www` y todos los del último escaneo. Por eso conviene haber
 hecho antes uno completo. No consulta fuentes públicas, no evalúa el TLS y no envía nada a la IA.
