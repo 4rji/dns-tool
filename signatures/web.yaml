@@ -1,0 +1,410 @@
+# How the web fingerprint (cnsa_scan/web.py) recognizes the software behind a web service. Add your own products here.
+#
+# The first level is the category, in the order the reports use. Each product has one or more of these clues, and one is enough:
+#
+#   headers    {name of the header: pattern}. An empty pattern means that the header is there
+#   cookie     name of a cookie that the server sets
+#   generator  <meta name="generator"> of the page
+#   title      <title> of the page
+#   html       anything in the page. It is the only clue where capital letters matter
+#   implies    products that always come with this one
+#
+# A pattern is a regular expression, or a list of them. %v is a version number (1.2, 1.2.3, 1.1.1k), and the first group that
+# matches is shown as the version. In html, start each pattern with fixed text and put limits ({0,200}) instead of * so that a
+# huge page cannot slow the scan down. A mistake in this file stops the scan before it starts, with the name of the product.
+
+CMS:
+  WordPress: {generator: '^WordPress(?: %v)?', headers: {link: 'api\.w\.org', x-redirect-by: '^WordPress'}, html: ['/wp-includes/', '/wp-content/(?:themes|plugins)/'], implies: PHP}
+  Drupal: {generator: '^Drupal(?: (\d+))?', headers: {x-generator: '^Drupal(?: (\d+))?', x-drupal-cache: '', x-drupal-dynamic-cache: ''}, html: ['data-drupal-', '/sites/(?:default|all)/(?:files|themes|modules)/', 'Drupal\.settings'], implies: PHP}
+  Joomla: {generator: '^Joomla!?(?: %v)?', html: ['joomla-script-options', '/media/system/js/core'], implies: PHP}
+  TYPO3: {generator: '^TYPO3(?: CMS)?(?: (\d+(?:\.\d+)*))?', html: ['/typo3conf/', '/typo3temp/'], implies: PHP}
+  Magento: {headers: {x-magento-tags: '', x-magento-cache-debug: '', x-magento-vary: ''}, cookie: '^mage-|^X-Magento-Vary$', html: ['text/x-magento-init', '/skin/frontend/'], implies: PHP}
+  PrestaShop: {generator: '^PrestaShop', headers: {powered-by: '^PrestaShop'}, cookie: '^PrestaShop-', html: 'var prestashop =', implies: PHP}
+  OpenCart: {cookie: '^OCSESSID$', html: 'catalog/view/(?:theme|javascript)/', implies: PHP}
+  Shopify: {headers: {x-shopid: '', x-shopify-stage: '', powered-by: '^Shopify'}, cookie: '^_shopify_', html: 'Shopify\.(?:theme|shop)\b'}
+  Wix: {generator: '^Wix\.com', headers: {x-wix-request-id: ''}}
+  Squarespace: {headers: {server: '^Squarespace'}, html: ['Static\.SQUARESPACE_CONTEXT', '<!-- This is Squarespace']}
+  Webflow: {generator: '^Webflow', headers: {x-wf-page-id: ''}, html: 'data-wf-site='}
+  HubSpot CMS: {generator: '^HubSpot', headers: {x-hs-content-id: ''}}
+  Ghost: {generator: '^Ghost(?: (\d+(?:\.\d+)*))?', headers: {x-ghost-cache-status: ''}, implies: Node.js}
+  Strapi: {headers: {x-powered-by: '^Strapi'}, implies: Node.js}
+  Payload CMS: {headers: {x-powered-by: '\bPayload\b'}, implies: Next.js}
+  Directus: {headers: {x-powered-by: '^Directus'}, implies: Node.js}
+  Statamic: {headers: {x-powered-by: '\bStatamic\b'}, implies: Laravel}
+  Craft CMS: {headers: {x-powered-by: '\bCraft CMS\b'}, cookie: '^CraftSessionId$', implies: PHP}
+  Concrete CMS: {generator: ['^concrete5(?: - %v)?', '^Concrete CMS'], cookie: '^CONCRETE5?$', implies: PHP}
+  Contao: {generator: '^Contao', implies: PHP}
+  October CMS: {cookie: '^october_session$', implies: Laravel}
+  Bitrix: {headers: {x-powered-cms: 'Bitrix'}, cookie: '^BITRIX_SM_', implies: PHP}
+  Adobe Experience Manager: {html: ['/etc\.clientlibs/', '/etc/designs/'], implies: Java}
+  Sitecore: {cookie: ['^SC_ANALYTICS_GLOBAL_COOKIE$', '#sc_mode$'], html: '(?:src|href)="/-/media/', implies: ASP.NET}
+  Optimizely CMS: {cookie: '^EPi(?:Server|StateMarker|NumberOfVisits)', html: '/EPiServer/', implies: ASP.NET}
+  Kentico: {generator: '^Kentico(?: %v)?', cookie: '^CMS(?:PreferredCulture|CsrfCookie|CurrentTheme)$', html: '/CMSPages/GetResource\.ashx', implies: ASP.NET}
+  Sitefinity: {generator: '^Sitefinity(?: %v)?', implies: ASP.NET}
+  DNN: {generator: '^DotNetNuke', cookie: ['^dnn_IsMobile$', '^\.?DOTNETNUKE'], html: '__dnnVariable', implies: ASP.NET}
+  Umbraco: {headers: {x-umbraco-version: '^(?:%v)?'}, cookie: '^UMB[_-]'}
+  SharePoint: {generator: '^Microsoft SharePoint', headers: {microsoftsharepointteamservices: '^(?:%v)?', sprequestguid: '', x-sharepointhealthscore: ''}, html: '_spPageContextInfo', implies: ASP.NET}
+  Liferay: {headers: {liferay-portal: '^Liferay(?:[^\d]*%v)?'}, cookie: '^GUEST_LANGUAGE_ID$', html: 'Liferay\.(?:Browser|ThemeDisplay|Portlet)\b', implies: Java}
+  Plone: {generator: '^Plone', implies: Python}
+  MediaWiki: {generator: '^MediaWiki(?: %v)?', html: 'mw\.config\.set\(', implies: PHP}
+  DokuWiki: {generator: '^DokuWiki', cookie: '^DokuWiki$', implies: PHP}
+  Moodle: {cookie: '^MoodleSession', html: ['M\.cfg = \{', 'moodle-core-'], implies: PHP}
+  Discourse: {generator: '^Discourse(?: %v)?', headers: {x-discourse-route: ''}, implies: Ruby on Rails}
+  phpBB: {cookie: '^phpbb\w*_sid$', html: 'Powered by <a [^>]{0,100}>phpBB', implies: PHP}
+  vBulletin: {generator: '^vBulletin(?: %v)?', cookie: '^(?:bb|vb)_?(?:lastvisit|sessionhash)$', implies: PHP}
+  XenForo: {cookie: '^xf_(?:csrf|session)$', html: ['id="XF"', 'XF\.config'], implies: PHP}
+  Hugo: {generator: '^Hugo(?: %v)?'}
+  Jekyll: {generator: '^Jekyll(?: v?%v)?'}
+  Gatsby: {generator: '^Gatsby(?: %v)?', html: 'id="___gatsby"', implies: React}
+  Docusaurus: {generator: '^Docusaurus(?: v?%v)?', html: 'id="__docusaurus"', implies: React}
+  VitePress: {generator: '^VitePress(?: v?%v)?', implies: Vue.js}
+  MkDocs: {generator: '^mkdocs(?:-%v)?'}
+  Sphinx: {html: ['>Sphinx</a> %v', '_static/documentation_options\.js', '_static/doctools\.js']}
+  Astro: {generator: '^Astro(?: v?%v)?', html: '<astro-island'}
+  Eleventy: {generator: '^Eleventy(?: v?%v)?'}
+  Hexo: {generator: '^Hexo(?: %v)?'}
+  Framer: {generator: '^Framer', headers: {server: '^Framer'}}
+  Weebly: {html: ['_W\.configDomain', '\.editmysite\.com/']}
+  GoDaddy Website Builder: {generator: 'Go Daddy Website Builder(?: %v)?'}
+
+Application:
+  Jenkins: {headers: {x-jenkins: '^(?:%v)?'}, title: '\[Jenkins\]$', implies: Java}
+  GitLab: {headers: {x-gitlab-meta: '', x-gitlab-feature-category: ''}, cookie: '^_gitlab_session$', html: 'gon\.gitlab_url', implies: Ruby on Rails}
+  Gitea: {html: ['Powered by Gitea(?:</a>)?\s{0,20}Version:\s{0,20}(?:<a [^>]{0,200}>\s{0,20})?%v', 'Powered by Gitea', 'content="Gitea']}
+  Forgejo: {html: ['Powered by Forgejo(?:</a>)?\s{0,20}Version:\s{0,20}(?:<a [^>]{0,200}>\s{0,20})?%v', 'Powered by Forgejo', 'content="Forgejo']}
+  Gogs: {cookie: '^i_like_gogs$', html: 'content="Gogs'}
+  Bitbucket: {cookie: '^BITBUCKETSESSIONID$', html: 'content="Bitbucket"', implies: Java}
+  Jira: {html: ['content="JIRA"[^>]{0,200}data-version="%v', 'content="JIRA"', 'id="jira"'], implies: Java}
+  Confluence: {headers: {x-confluence-request-time: ''}, html: ['footer-build-information[''"]>%v', 'id="com-atlassian-confluence"'], implies: Java}
+  TeamCity: {headers: {x-teamcity-node-id: ''}, cookie: '^TCSESSIONID$', title: 'TeamCity$', html: 'class="vWord">Version</span> %v', implies: Java}
+  SonarQube: {title: '^SonarQube', html: 'window\.serverStatus = ', implies: Java}
+  Nexus Repository: {headers: {server: '^Nexus(?:/%v)?'}, title: 'Nexus Repository', implies: Java}
+  Artifactory: {headers: {x-jfrog-version: '^Artifactory(?:/%v)?', x-artifactory-id: '', server: '^Artifactory(?:/%v)?'}, implies: Java}
+  Harbor: {title: '^Harbor$'}
+  Docker Registry: {headers: {docker-distribution-api-version: ''}}
+  Argo CD: {title: '^Argo CD$'}
+  Rancher: {headers: {x-api-cattle-auth: ''}, cookie: '^R_(?:PCS|LOCALE|SESS)$', title: '^Rancher$'}
+  Portainer: {title: '^Portainer$', html: 'ng-app="portainer"'}
+  Kubernetes API: {headers: {x-kubernetes-pf-flowschema-uid: ''}}
+  Kubernetes Dashboard: {title: '^Kubernetes Dashboard$'}
+  Kubernetes ingress: {headers: {server: '^nginx-ingress'}, html: '^default backend - 404', title: '^Kubernetes Ingress Controller'}
+  Traefik: {title: '^Traefik'}
+  Grafana: {cookie: '^grafana_session', title: '^Grafana$', html: ['"buildInfo":\{[^}]{0,200}"version":"%v', 'grafanaBootData']}
+  Prometheus: {title: '^Prometheus'}
+  Alertmanager: {title: '^Alertmanager$'}
+  Kibana: {headers: {kbn-version: '^(?:%v)?', kbn-name: '', kbn-license-sig: ''}, html: '<kbn-injected-metadata data="\{&quot;version&quot;:&quot;%v'}
+  OpenSearch Dashboards: {headers: {osd-name: ''}, title: '^OpenSearch Dashboards$', html: '<osd-injected-metadata data="\{&quot;version&quot;:&quot;%v'}
+  Elasticsearch: {headers: {x-elastic-product: 'Elasticsearch'}, html: ['"number" : "%v"[^{}]{0,300}"tagline" : "You Know, for Search"', 'You Know, for Search'], implies: Java}
+  OpenSearch: {html: ['"distribution" : "opensearch",\s{0,20}"number" : "%v"', 'The OpenSearch Project: https'], implies: Java}
+  Apache Solr: {title: '^Solr Admin$', implies: Java}
+  Splunk: {headers: {server: '^Splunkd'}, cookie: '^splunkweb_', title: '^splunkd$'}
+  Graylog: {title: '^Graylog Web Interface$', implies: Java}
+  Zabbix: {cookie: '^zbx_session$', title: '\bZabbix$', html: ['jsLoader\.php\?(?:lang=\w{1,9}&(?:amp;)?)?ver=%v', 'Zabbix SIA'], implies: PHP}
+  Nagios: {headers: {www-authenticate: 'Nagios'}, title: '^Nagios'}
+  Icinga Web: {cookie: '^Icingaweb2$', title: 'Icinga Web', implies: PHP}
+  PRTG: {headers: {server: '^PRTG(?:/%v)?'}, title: '\bPRTG\b'}
+  Cacti: {cookie: '^Cacti', title: '^(?:Login to )?Cacti$', implies: PHP}
+  LibreNMS: {title: 'LibreNMS', implies: PHP}
+  SolarWinds: {title: 'SolarWinds', html: '/Orion/', implies: ASP.NET}
+  ManageEngine: {title: 'ManageEngine', implies: Java}
+  Uptime Kuma: {title: '^Uptime Kuma$', implies: Node.js}
+  Metabase: {cookie: '^metabase\.', title: '^Metabase$', html: '_metabaseBootstrap', implies: Java}
+  Apache Superset: {title: '^Superset$', implies: Python}
+  Apache Airflow: {title: '(?:^| - )Airflow$', implies: Python}
+  Jupyter: {title: '^Jupyter', html: ['jupyter-config-data', 'data-jupyter-api-token'], implies: Python}
+  Streamlit: {title: '^Streamlit$', implies: Python}
+  Gradio: {html: ['window\.gradio_config', '<gradio-app'], implies: Python}
+  RabbitMQ: {title: '^RabbitMQ Management'}
+  phpMyAdmin: {cookie: '^(?:phpMyAdmin|pma_lang)', html: ['PMA_VERSION:"%v', 'name="pma_username"'], implies: PHP}
+  Adminer: {title: 'Adminer$', html: 'Adminer</a> <span class=[''"]version[''"]>%v', implies: PHP}
+  pgAdmin: {cookie: '^pga4_session$', title: '^pgAdmin', implies: Python}
+  Swagger UI: {title: '^Swagger UI$', html: ['swagger-ui(?:-bundle|-standalone-preset)?\.(?:js|css)', 'SwaggerUIBundle']}
+  cPanel: {headers: {server: '^cpsrvd(?:/%v)?'}, title: '^(?:cPanel|WHM|Webmail) Login$'}
+  Plesk: {headers: {x-powered-by: '^Plesk', server: '^sw-cp-server'}, title: '^Plesk\b'}
+  DirectAdmin: {headers: {server: '^DirectAdmin'}, title: '^DirectAdmin'}
+  Webmin: {headers: {server: '^MiniServ(?:/%v)?'}, title: '\bWebmin\b', implies: Perl}
+  Cockpit: {cookie: '^cockpit$'}
+  WHMCS: {cookie: '^WHMCS', html: 'whmcsBaseUrl', implies: PHP}
+  Roundcube: {cookie: '^roundcube_sess', html: ['rcmail\.set_env\(', 'new rcube_webmail'], implies: PHP}
+  Zimbra: {cookie: '^ZM_(?:TEST|LOGIN_CSRF)$', title: '^Zimbra', implies: Java}
+  Microsoft Exchange: {headers: {x-owa-version: '^(?:%v)?', x-feserver: ''}, html: ['/owa/auth/%v/', '/owa/auth/'], implies: ASP.NET}
+  RD Web Access: {title: '^RD Web Access', html: '/RDWeb/Pages/', implies: ASP.NET}
+  AD FS: {headers: {location: '/adfs/ls'}, html: '/adfs/(?:portal|ls)/', implies: Windows Server}
+  Microsoft Entra ID sign-in: {headers: {location: '^https://login\.(?:microsoftonline|windows|microsoft)\.\w+/'}}
+  Google sign-in: {headers: {location: '^https://accounts\.google\.com/'}}
+  Cloudflare Access: {headers: {location: '\.cloudflareaccess\.com/'}}
+  Okta: {headers: {x-okta-request-id: '', location: '\.okta(?:preview)?\.com/'}, html: ['OktaUtil', '\.oktacdn\.com/']}
+  Auth0: {headers: {x-auth0-requestid: '', location: '\.auth0\.com/'}, html: 'cdn\.auth0\.com/'}
+  Keycloak: {headers: {location: '/realms/[\w.-]+/protocol/'}, cookie: '^(?:KC_RESTART|KEYCLOAK_SESSION|AUTH_SESSION_ID)$', title: '^Welcome to Keycloak', html: ['/auth/realms/', '/resources/\w{1,20}/(?:login|welcome|common)/keycloak'], implies: Java}
+  authentik: {headers: {x-powered-by: '^authentik'}, html: '<ak-flow-executor', implies: Python}
+  HashiCorp Vault: {title: '^Vault$', html: 'vault/config/environment'}
+  HashiCorp Consul: {html: ['CONSUL_VERSION: %v', 'consul-ui/config/environment']}
+  HashiCorp Nomad: {title: '^Nomad$', html: 'nomad-ui/config/environment'}
+  Citrix Gateway: {title: '^(?:Citrix|NetScaler) (?:Access )?(?:Gateway|AAA)', cookie: '^NSC_(?:TASS|AAAC|USER)$', html: ['/logon/LogonPoint/', '/vpn/js/']}
+  FortiGate: {cookie: '^SVPNCOOKIE$', headers: {server: '^xxxxxxxx-xxxxx$'}, html: ['/remote/login', '/remote/fgt_lang']}
+  Palo Alto GlobalProtect: {title: '^GlobalProtect Portal', html: '/global-protect/(?:portal|login\.esp)'}
+  Ivanti Connect Secure: {cookie: '^DSSIGNIN', headers: {location: '/dana-na/'}, html: '/dana-na/'}
+  Cisco ASA: {cookie: '^webvpn', headers: {location: '/\+CSCOE\+/'}, html: '/\+CSCOE\+/'}
+  SonicWall: {headers: {server: '^SonicWALL'}, title: 'SonicWall'}
+  Check Point: {headers: {server: '^(?:CPWS|Check Point SVN)'}, cookie: '^CPCVPN_'}
+  Sophos Firewall: {title: '^Sophos', html: 'Sophos Firewall'}
+  OpenVPN Access Server: {headers: {server: '^OpenVPN-AS'}, cookie: '^openvpn_sess_'}
+  pfSense: {title: '^pfSense\b', implies: PHP}
+  OPNsense: {title: '\bOPNsense\b', html: '/ui/themes/opnsense/', implies: PHP}
+  MikroTik RouterOS: {title: '^RouterOS', html: 'RouterOS v?%v'}
+  UniFi: {cookie: '^unifises$', title: '^UniFi\b'}
+  Apache Guacamole: {title: '^Apache Guacamole', html: 'guacamole-common-js', implies: Java}
+  VMware Horizon: {title: '^VMware Horizon'}
+  VMware vSphere: {title: '^(?:VMware ESXi|vSphere)', html: ['ID_EESX_Welcome', 'ID_ESX_Welcome', 'ID_VC_Welcome']}
+  Proxmox VE: {headers: {server: '^pve-api-daemon(?:/%v)?'}, title: 'Proxmox Virtual Environment$'}
+  HPE iLO: {headers: {server: '^HPE?-iLO-Server(?:/%v)?'}, title: '^iLO \d'}
+  Dell iDRAC: {title: '\biDRAC\d?\b'}
+  Synology DSM: {title: '\bSynology\b', html: 'SYNO\.SDS'}
+  HP printer: {headers: {server: '^HP HTTP Server'}}
+  MinIO: {headers: {server: '^MinIO'}, title: '^MinIO'}
+  Nextcloud: {cookie: 'nc_sameSiteCookie', title: '\bNextcloud$', implies: PHP}
+  ownCloud: {title: '\bownCloud$', html: 'data-owncloud-version', implies: PHP}
+  Mattermost: {headers: {x-version-id: '^(\d+\.\d+\.\d+)\.\d'}, title: '^Mattermost$'}
+  Rocket.Chat: {title: '^Rocket\.Chat', implies: Meteor}
+  Zendesk: {headers: {x-zendesk-origin-server: '', x-zendesk-request-id: ''}, html: 'static\.zdassets\.com/hc/'}
+  Freshdesk: {html: 'assets\d{0,2}\.freshdesk\.com/'}
+  Atlassian Statuspage: {headers: {x-statuspage-version: ''}, html: 'dka575ofm4ao0\.cloudfront\.net'}
+  Salesforce: {headers: {server: '^(?:Salesforce|sfdcedge)'}, cookie: '^BrowserId(?:_sec)?$', html: '/s/sfsites/'}
+  Salesforce Commerce Cloud: {headers: {server: '^Demandware'}, cookie: '^dw(?:sid|anonymous_|ac_)', html: '/on/demandware\.'}
+  ServiceNow: {headers: {server: '^ServiceNow'}, cookie: '^glide_'}
+  Odoo: {generator: '^Odoo', html: ['odoo\.define\(', 'odoo\.__session_info__', 'web\.assets_frontend'], implies: Python}
+  Redmine: {cookie: '^_redmine_session$', html: 'content="Redmine"', implies: Ruby on Rails}
+  osTicket: {cookie: '^OSTSESSID$', implies: PHP}
+  GLPI: {cookie: '^glpi_', title: '\bGLPI$', html: 'CFG_GLPI', implies: PHP}
+  SAP NetWeaver: {headers: {server: '^SAP NetWeaver Application Server(?:[^\d]*%v)?', sap-system: '', sap-client: ''}, cookie: '^(?:sap-usercontext$|saplb_)'}
+  Oracle APEX: {cookie: '^ORA_WWV_', html: ['wwv_flow\.', '/i/apex_']}
+  PeopleSoft: {cookie: '^(?:PS_TOKEN|PS_LOGINLIST|ExpirePage$)', implies: Java}
+  OutSystems: {cookie: '^osVisitor$', html: '/OutSystemsReactView|OutSystemsUI\.js'}
+  Microsoft Power Pages: {headers: {x-ms-portal-app: ''}, cookie: '^Dynamics365PortalAnalytics$'}
+  Home Assistant: {title: '^Home Assistant$', implies: Python}
+  n8n: {title: '^n8n\b', implies: Node.js}
+
+Framework:
+  ASP.NET: {headers: {x-aspnet-version: '^(?:%v)?', x-powered-by: '^ASP\.NET$'}, cookie: ['^ASP\.NET_SessionId$', '^\.ASPXAUTH'], html: 'id="__VIEWSTATE"'}
+  ASP.NET MVC: {headers: {x-aspnetmvc-version: '^(?:%v)?'}, implies: ASP.NET}
+  ASP.NET Core: {headers: {server: '^Kestrel'}, cookie: '^\.AspNetCore\.'}
+  Classic ASP: {cookie: '^ASPSESSIONID', implies: Microsoft IIS}
+  Blazor: {html: '_framework/blazor\.'}
+  Laravel: {cookie: '^laravel_', html: 'window\.Laravel =', implies: PHP}
+  Livewire: {html: ['wire:(?:id|snapshot|initial-data)=', '/livewire(?:\.min)?\.js'], implies: Laravel}
+  Inertia: {headers: {x-inertia: ''}, html: 'data-page="\{&quot;component&quot;'}
+  Symfony: {headers: {x-debug-token: ''}, cookie: '^sf_redirect$', implies: PHP}
+  CodeIgniter: {cookie: ['^ci_?session', '^csrf_cookie_name$'], implies: PHP}
+  CakePHP: {cookie: '^CAKEPHP', implies: PHP}
+  Yii: {cookie: '^YII_CSRF_TOKEN$', html: 'name="csrf-param" content="_csrf', implies: PHP}
+  Django: {cookie: ['^csrftoken$', '^django_language$'], html: 'name=[''"]csrfmiddlewaretoken[''"]', implies: Python}
+  Ruby on Rails: {headers: {x-runtime: '^\d+\.\d{6}$'}, html: 'name="csrf-param" content="authenticity_token"', implies: Ruby}
+  Spring Boot: {headers: {x-application-context: ''}, html: 'Whitelabel Error Page', implies: Java}
+  JavaServer Faces: {html: ['javax\.faces\.', 'jakarta\.faces\.'], implies: Java}
+  Play Framework: {cookie: '^PLAY_SESSION$', implies: Java}
+  Vaadin: {html: ['window\.Vaadin', 'vaadinPush'], implies: Java}
+  Google Web Toolkit: {html: '\.nocache\.js', implies: Java}
+  Express: {headers: {x-powered-by: '^Express$'}, cookie: '^connect\.sid$', implies: Node.js}
+  Next.js: {headers: {x-powered-by: '^Next\.js(?: %v)?', x-nextjs-cache: '', x-nextjs-prerender: ''}, html: ['/_next/static/', 'id="__NEXT_DATA__"'], implies: React}
+  Nuxt: {headers: {x-powered-by: '^Nuxt'}, html: ['/_nuxt/', 'id="__nuxt"', 'window\.__NUXT__'], implies: Vue.js}
+  React Router: {html: ['window\.__reactRouterContext', 'window\.__remixContext'], implies: React}
+  SvelteKit: {html: ['__sveltekit_', 'data-sveltekit-']}
+  Angular: {html: ['ng-version="(\d+(?:\.\d+)*)', '<app-root']}
+  AngularJS: {html: ['angular(?:js|\.js)/%v', 'angular[@-]%v', ' ng-app[=>]']}
+  React: {html: ['react(?:-dom)?@(?:%v)?', 'data-reactroot', 'data-reactid', '_reactRootContainer', '/react(?:-dom)?(?:\.production)?(?:\.min)?\.js']}
+  Vue.js: {html: ['vue(?:@|/)%v', 'data-v-app', 'data-v-[0-9a-f]{8}\b', '/vue(?:\.runtime)?(?:\.global)?(?:\.prod)?(?:\.min)?\.js']}
+  Ember.js: {html: ['name="[\w-]{1,60}/config/environment"', 'class="ember-']}
+  Meteor: {html: '__meteor_runtime_config__', implies: Node.js}
+  Flutter: {html: ['flutter_bootstrap\.js', '_flutter\.loader']}
+  Ionic: {html: '<ion-app'}
+
+Language:
+  PHP: {headers: {x-powered-by: '\bPHP(?:/%v)?', server: '\bPHP/%v'}, cookie: '^PHPSESSID$'}
+  Java: {headers: {x-powered-by: '\b(?:Servlet|JSP)\b'}, cookie: '^JSESSIONID'}
+  Python: {headers: {server: '\bPython/%v'}}
+  Ruby: {headers: {server: '\bRuby/%v'}}
+  Perl: {headers: {server: ['\bPerl/v%v', '\bmod_perl\b']}}
+  Node.js: {headers: {server: '^node(?:\.js)?\b'}}
+  ColdFusion: {cookie: '^CF(?:ID|TOKEN|GLOBALS)$'}
+
+Web server:
+  nginx: {headers: {server: '^nginx(?!-)(?:/%v)?'}, html: '<center>nginx(?:/%v)?</center>'}
+  Apache: {headers: {server: '^Apache(?![\w-])(?:/%v)?'}, html: '<address>Apache(?:/%v)?'}
+  Apache Tomcat: {headers: {server: '^(?:Apache-Coyote|Tomcat)'}, title: '^Apache Tomcat/%v', html: 'Apache Tomcat/%v', implies: Java}
+  Microsoft IIS: {headers: {server: '^Microsoft-IIS(?:/%v)?'}, title: '^IIS Windows', implies: Windows Server}
+  Microsoft HTTPAPI: {headers: {server: '^Microsoft-HTTPAPI(?:/%v)?'}, implies: Windows Server}
+  OpenResty: {headers: {server: '^openresty(?:/%v)?'}, html: '<center>openresty(?:/%v)?</center>'}
+  Tengine: {headers: {server: '^Tengine(?:/%v)?'}}
+  LiteSpeed: {headers: {server: '^LiteSpeed', x-litespeed-cache: '', x-turbo-charged-by: 'LiteSpeed'}}
+  Caddy: {headers: {server: '^Caddy', via: '\bCaddy$'}}
+  lighttpd: {headers: {server: '^lighttpd(?:/%v)?'}}
+  H2O: {headers: {server: '^h2o(?:/%v)?'}}
+  Jetty: {headers: {server: '^Jetty(?:\(%v)?'}, html: 'Powered by Jetty://(?: ?%v)?', implies: Java}
+  WildFly / JBoss: {headers: {server: '^(?:WildFly|JBoss)(?:[^\d]*(\d+(?:\.\d+)*))?', x-powered-by: '\b(?:JBoss|Undertow)'}, implies: Java}
+  WebLogic: {headers: {server: '^WebLogic(?:[^\d]*%v)?', x-powered-by: 'WebLogic'}, cookie: '^ADMINCONSOLESESSION$', html: 'From RFC 2068 <i>Hypertext Transfer Protocol', implies: Java}
+  WebSphere: {headers: {server: '^WebSphere Application Server(?:/%v)?'}, html: 'SRVE\d{4}E:', implies: Java}
+  IBM HTTP Server: {headers: {server: '^IBM_HTTP_Server(?:/%v)?'}}
+  Oracle HTTP Server: {headers: {server: '^Oracle-(?:HTTP|Application)-Server(?:-\d+\w)?(?:/%v)?'}}
+  GlassFish: {headers: {server: '^GlassFish(?:[^\d]*(\d+(?:\.\d+)*))?'}, implies: Java}
+  Payara: {headers: {server: '^Payara(?:[^\d]*(\d+(?:\.\d+)*))?'}, implies: Java}
+  gunicorn: {headers: {server: '^gunicorn(?:/%v)?'}, implies: Python}
+  Uvicorn: {headers: {server: '^uvicorn'}, implies: Python}
+  Hypercorn: {headers: {server: '^hypercorn'}, implies: Python}
+  Daphne: {headers: {server: '^daphne'}, implies: Python}
+  Waitress: {headers: {server: '^waitress'}, implies: Python}
+  Werkzeug: {headers: {server: '^Werkzeug(?:/%v)?'}, implies: Python}
+  Tornado: {headers: {server: '^TornadoServer(?:/%v)?'}, implies: Python}
+  CherryPy: {headers: {server: '^CherryPy(?:/%v)?'}, implies: Python}
+  aiohttp: {headers: {server: '\baiohttp(?:/%v)?'}, implies: Python}
+  Python http.server: {headers: {server: '^(?:SimpleHTTP|BaseHTTP)/'}, implies: Python}
+  Phusion Passenger: {headers: {server: 'Phusion[ _]Passenger(?:\(R\))?(?:[ /]%v)?', x-powered-by: 'Phusion[ _]Passenger(?:\(R\))?(?:[ /]%v)?'}}
+  Puma: {headers: {server: '^puma(?: %v)?'}, implies: Ruby}
+  WEBrick: {headers: {server: '^WEBrick(?:/%v)?'}, implies: Ruby}
+  Thin: {headers: {server: '^thin(?: %v)?\b'}, implies: Ruby}
+  Cowboy: {headers: {server: '^Cowboy$'}}
+  Envoy: {headers: {server: '^(?:istio-)?envoy', x-envoy-upstream-service-time: ''}}
+  Kong: {headers: {server: '^kong(?:/%v)?', via: '\bkong/%v', x-kong-upstream-latency: ''}}
+  HAProxy: {headers: {server: '^HAProxy'}, html: 'No server is available to handle this request\.'}
+  Varnish: {headers: {x-varnish: '', via: '\bvarnish \(Varnish/%v\)', server: '^Varnish'}}
+  Apache Traffic Server: {headers: {server: '^ATS(?:/%v)?', via: 'ApacheTrafficServer(?:/%v)?'}}
+  Squid: {headers: {server: '^squid(?:/%v)?', via: '\(squid(?:/%v)?\)', x-squid-error: ''}}
+  GoAhead: {headers: {server: '^GoAhead'}}
+  Boa: {headers: {server: '^Boa(?:/%v)?'}}
+  mini_httpd: {headers: {server: '^mini_httpd(?:/%v)?'}}
+  thttpd: {headers: {server: '^thttpd(?:/%v)?'}}
+  uc-httpd: {headers: {server: '^uc-httpd(?: %v)?'}}
+  Allegro RomPager: {headers: {server: 'RomPager(?:/%v)?'}}
+  Virata-EmWeb: {headers: {server: '^Virata-EmWeb'}}
+
+Plugin:
+  WooCommerce: {generator: '^WooCommerce(?: %v)?', html: '/plugins/woocommerce/', implies: WordPress}
+  Elementor: {generator: '^Elementor(?: %v)?', html: ['/plugins/elementor/[^"'']{0,200}\?ver=%v', '/plugins/elementor(?:-pro)?/'], implies: WordPress}
+  WPBakery: {generator: '^Powered by WPBakery', html: '/plugins/js_composer/', implies: WordPress}
+  Slider Revolution: {generator: 'Slider Revolution(?: %v)?', html: '/plugins/revslider/', implies: WordPress}
+  Contact Form 7: {html: ['/plugins/contact-form-7/[^"'']{0,200}\?ver=%v', '/plugins/contact-form-7/'], implies: WordPress}
+  Gravity Forms: {html: ['/plugins/gravityforms/[^"'']{0,200}\?ver=%v', '/plugins/gravityforms/'], implies: WordPress}
+  Jetpack: {html: '/plugins/jetpack/', implies: WordPress}
+  WPML: {generator: '^WPML ver:%v', html: '/plugins/sitepress-multilingual-cms/', implies: WordPress}
+  Yoast SEO: {html: 'optimized with the Yoast SEO (?:Premium )?plugin(?: v%v)?', implies: WordPress}
+  Rank Math: {html: 'Search Engine Optimization by Rank Math', implies: WordPress}
+  WP Rocket: {generator: '^WP Rocket(?: %v)?', html: '/plugins/wp-rocket/', implies: WordPress}
+  Wordfence: {html: ['/plugins/wordfence/', 'Generated by Wordfence'], implies: WordPress}
+
+Platform:
+  Amazon S3: {headers: {server: '^AmazonS3', x-amz-bucket-region: ''}}
+  AWS API Gateway: {headers: {x-amz-apigw-id: '', apigw-requestid: ''}}
+  AWS load balancer: {headers: {server: '^awselb/%v'}, cookie: '^AWS(?:ALB|ELB)'}
+  Azure App Service: {cookie: '^ARRAffinity', html: 'Microsoft Azure App Service'}
+  Azure Storage: {headers: {server: '^Windows-Azure-(?:Blob|Web|Table|Queue)'}}
+  Azure Application Gateway: {headers: {server: '^Microsoft-Azure-Application-Gateway'}, cookie: '^ApplicationGatewayAffinity'}
+  Google Cloud: {headers: {server: '^(?:Google Frontend|ESF|gws)$', via: '^1\.1 google$', x-cloud-trace-context: ''}}
+  Google Cloud Storage: {headers: {server: '^UploadServer$', x-goog-generation: ''}}
+  Firebase: {html: ['/__/firebase/', '\.firebaseapp\.com']}
+  Alibaba OSS: {headers: {server: '^AliyunOSS'}}
+  Vercel: {headers: {server: '^Vercel', x-vercel-id: ''}}
+  Netlify: {headers: {server: '^Netlify', x-nf-request-id: ''}}
+  GitHub Pages: {headers: {server: '^GitHub\.com$', x-github-request-id: ''}}
+  Heroku: {headers: {via: '\b(?:vegur|heroku-router)$'}}
+  Render: {headers: {x-render-origin-server: '', rndr-id: ''}}
+  Fly.io: {headers: {server: '^Fly/', fly-request-id: ''}}
+  Railway: {headers: {server: '^railway', x-railway-request-id: ''}}
+  DigitalOcean App Platform: {headers: {x-do-app-origin: ''}}
+  Pantheon: {headers: {x-pantheon-styx-hostname: ''}}
+  Platform.sh: {headers: {x-platform-server: '', x-platform-cluster: ''}}
+  Acquia: {headers: {x-ah-environment: ''}}
+  WP Engine: {headers: {x-powered-by: '^WP Engine', wpe-backend: ''}}
+  WordPress VIP: {headers: {x-powered-by: '^WordPress VIP'}}
+  Kinsta: {headers: {x-kinsta-cache: '', ki-edge: ''}}
+  Hostinger: {headers: {platform: '^hostinger', server: '^hcdn'}}
+
+CDN and security:
+  Cloudflare: {headers: {server: '^cloudflare', cf-ray: ''}}
+  CloudFront: {headers: {x-amz-cf-id: '', via: '\(CloudFront\)'}}
+  Akamai: {headers: {server: '^Akamai', x-akamai-transformed: '', akamai-grn: ''}, cookie: '^(?:ak_bmsc|bm_sv|bm_sz|_abck|AKA_A2)$'}
+  Fastly: {headers: {x-served-by: '^cache-\w+-\w+', x-fastly-request-id: ''}}
+  Azure Front Door: {headers: {x-azure-ref: ''}}
+  Imperva: {headers: {x-iinfo: '', x-cdn: 'Imperva|Incapsula'}, cookie: '^(?:visid_incap|incap_ses|nlbi)_'}
+  Sucuri: {headers: {server: '^Sucuri', x-sucuri-id: ''}}
+  Bunny: {headers: {server: '^BunnyCDN', cdn-pullzone: ''}}
+  CDN77: {headers: {server: '^CDN77', x-77-nzt: ''}}
+  KeyCDN: {headers: {server: '^keycdn'}}
+  Edgio: {headers: {server: '^EC(?:S|D|Acc) \('}}
+  DDoS-Guard: {headers: {server: '^ddos-guard'}, cookie: '^__ddg'}
+  Qrator: {headers: {server: '^QRATOR'}}
+  AWS WAF: {headers: {x-amzn-waf-action: ''}, cookie: '^aws-waf-token$', html: '\.awswaf\.com/'}
+  F5 BIG-IP: {headers: {server: '^BIG-?IP'}, cookie: ['^BIGipServer', '^TS01[0-9a-f]{6}', '^(?:MRHSession|LastMRH_Session|F5_ST)$']}
+  NetScaler: {headers: {via: 'NS-CACHE'}, cookie: ['^NSC_', '^citrix_ns_id']}
+  FortiWeb: {cookie: '^(?:FORTIWAFSID|cookiesession1)$'}
+  Barracuda: {cookie: ['^barra_counter_session$', '^BN[EI]S?_']}
+  Radware: {cookie: ['^rdwr', '^__uzm']}
+  DataDome: {headers: {x-datadome: ''}, cookie: '^datadome$'}
+  HUMAN: {cookie: '^_px(?:hd|vid|\d)?$'}
+  Kasada: {headers: {x-kpsdk-ct: ''}}
+  Anubis: {html: 'id="anubis_challenge"'}
+  ModSecurity: {headers: {server: 'mod_security'}}
+
+Operating system:
+  Ubuntu: {headers: {server: 'Ubuntu', x-powered-by: 'ubuntu'}}
+  Debian: {headers: {server: 'Debian', x-powered-by: '[~+]deb(\d+)'}}
+  CentOS: {headers: {server: 'CentOS'}}
+  Red Hat: {headers: {server: 'Red Hat'}}
+  Fedora: {headers: {server: 'Fedora'}}
+  AlmaLinux: {headers: {server: 'AlmaLinux'}}
+  Rocky Linux: {headers: {server: 'Rocky Linux'}}
+  Oracle Linux: {headers: {server: 'Oracle Linux'}}
+  Amazon Linux: {headers: {server: 'Amazon Linux|\(Amazon\)'}}
+  SUSE: {headers: {server: 'SUSE'}}
+  FreeBSD: {headers: {server: 'FreeBSD'}}
+  Raspbian: {headers: {server: 'Raspbian'}}
+  Windows Server: {headers: {server: '\(Win(?:32|64)\)'}}
+  Windows Server 2012 R2: {headers: {server: '^Microsoft-IIS/8\.5'}}
+  Windows Server 2012: {headers: {server: '^Microsoft-IIS/8\.0'}}
+  Windows Server 2008 R2: {headers: {server: '^Microsoft-IIS/7\.5'}}
+  Windows Server 2008: {headers: {server: '^Microsoft-IIS/7\.0'}}
+  Windows Server 2003: {headers: {server: '^Microsoft-IIS/6\.0'}}
+
+Library:
+  OpenSSL: {headers: {server: '\bOpenSSL/%v'}}
+  jQuery: {html: ['jquery[.-]%v(?:\.slim)?(?:\.min)?\.js', 'jquery/%v/jquery', 'jquery(?:\.min)?\.js\?ver=%v', 'jquery(?:\.slim)?(?:\.min)?\.js']}
+  jQuery UI: {html: ['jqueryui/%v/', 'jquery-ui[-.]%v', 'jquery-ui(?:\.min)?\.js']}
+  Bootstrap: {html: ['bootstrap[@/-]%v', 'bootstrap(?:\.bundle)?(?:\.min)?\.(?:js|css)']}
+  Alpine.js: {html: ['alpinejs@%v', 'alpinejs@', '\bx-data=']}
+  htmx: {html: ['htmx(?:\.org)?[@/]%v', '\bhx-(?:get|post|boost)=']}
+  Lodash: {html: 'lodash(?:\.js)?[@/]%v'}
+  Moment.js: {html: 'moment(?:\.js)?[@/]%v'}
+  Handlebars: {html: 'handlebars(?:\.js)?[@/]%v'}
+  DOMPurify: {html: 'dompurify[@/]%v'}
+
+Third-party service:
+  Google Tag Manager: {html: 'googletagmanager\.com/(?:gtm\.js|ns\.html)'}
+  Google Analytics: {html: ['google-analytics\.com/(?:analytics|ga)\.js', 'googletagmanager\.com/gtag/js']}
+  Adobe Experience Platform: {html: 'assets\.adobedtm\.com/'}
+  Matomo: {html: ['matomo\.(?:js|php)', 'piwik\.(?:js|php)']}
+  Segment: {html: 'cdn\.segment\.com/analytics\.js'}
+  HubSpot: {html: ['js\.hs-scripts\.com/', 'js\.hs-analytics\.net/', 'js\.hsforms\.net/']}
+  Hotjar: {html: 'static\.hotjar\.com/'}
+  Microsoft Clarity: {html: 'clarity\.ms/tag/'}
+  Meta Pixel: {html: 'connect\.facebook\.net/[\w-]{1,10}/fbevents\.js'}
+  LinkedIn Insight: {html: 'snap\.licdn\.com/'}
+  Optimizely: {html: 'cdn\.optimizely\.com/'}
+  VWO: {html: 'dev\.visualwebsiteoptimizer\.com'}
+  Plausible: {html: 'plausible\.io/js/'}
+  Cloudflare Web Analytics: {html: 'static\.cloudflareinsights\.com/'}
+  Akamai mPulse: {html: '\.go-mpulse\.net/'}
+  Dynatrace: {headers: {x-oneagent-js-injection: ''}, cookie: '^dtCookie', html: 'ruxitagentjs_'}
+  New Relic: {html: ['js-agent\.newrelic\.com', 'NREUM\.(?:info|loader_config)']}
+  Datadog: {html: 'datadoghq-browser-agent\.com/'}
+  AppDynamics: {cookie: '^ADRUM', html: 'adrum-config'}
+  Sentry: {html: ['(?:browser|js)\.sentry-cdn\.com/', '\.ingest\.(?:\w{2}\.)?sentry\.io']}
+  reCAPTCHA: {html: ['google\.com/recaptcha/', 'recaptcha\.net/recaptcha/']}
+  hCaptcha: {html: 'hcaptcha\.com/1/api\.js'}
+  Cloudflare Turnstile: {html: 'challenges\.cloudflare\.com/turnstile/'}
+  Stripe: {html: 'js\.stripe\.com/'}
+  PayPal: {html: ['paypal\.com/sdk/js', 'paypalobjects\.com/']}
+  Intercom: {html: ['widget\.intercom\.io/', 'intercomSettings']}
+  Zendesk Widget: {html: 'static\.zdassets\.com/ekr/'}
+  LiveChat: {html: 'cdn\.livechatinc\.com/'}
+  Tawk.to: {html: 'embed\.tawk\.to/'}
+  OneTrust: {html: ['cdn\.cookielaw\.org/', 'otSDKStub\.js']}
+  Cookiebot: {html: 'consent\.cookiebot\.com/'}
+  Google Maps: {html: 'maps\.google(?:apis)?\.com/maps'}

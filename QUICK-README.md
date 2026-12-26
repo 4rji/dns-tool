@@ -29,6 +29,8 @@ DNS_REPORT_OUTPUT="$PWD/reports/$DNS_RUN_ID"
   --domains domains.txt --out "$DNS_REPORT_OUTPUT"
 ```
 
+Add `--fingerprint` to the first command to identify the software of each web service, as `run.sh` does. To do only that, on the names of `domains.txt` and of the newest scan, run `.venv/bin/python -m cnsa_scan --fingerprint-only` and open the `web.html` it names.
+
 To have Codex CLI and Claude CLI review the dashboard, as `run.sh` does, run the following. It does not ask, and it sends the report and the evidence to OpenAI and Anthropic. Add `--reviewers codex` or `--reviewers claude` to use only one.
 
 ```sh

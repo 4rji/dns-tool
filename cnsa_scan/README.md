@@ -1,8 +1,9 @@
 # cnsa_scan
 
 Colector activo para `dns_tool`. Descubre nombres bajo los dominios que posees,
-los resuelve, enumera qué acepta cada endpoint TLS, avisa de las direcciones que
-ahora responden por otra organización y deja el informe hecho. Escanea solo
+los resuelve, enumera qué acepta cada endpoint TLS, identifica el software web,
+avisa de las direcciones que ahora responden por otra organización y deja el
+informe hecho. Escanea solo
 hosts propios o con autorización.
 
 Resumen corto en inglés: `SUMMARY.md`. Arranque rápido en inglés: `../QUICK-README.md`.
@@ -24,7 +25,8 @@ anterior, busca los nuevos, escanea el TLS y deja todo en una sola carpeta,
 | `hosts.csv` | Una fila por nombre: estado, cambio desde el escaneo anterior, dirección, proveedor, certificado y versiones TLS. |
 | `index.html` | Evaluación CNSA de `dns_tool`. `inventory.csv`, `.json` y `.sqlite` llevan los mismos datos. |
 | `third-party-addresses.json` | Direcciones tuyas que responden con el certificado de otra organización. |
-| `discovery.json`, `dns.json`, `certs.json`, `tls.json` | La evidencia. |
+| `web.html`, `web.csv` | Con `--fingerprint`: el software de cada servicio web. |
+| `discovery.json`, `dns.json`, `certs.json`, `tls.json`, `web.json` | La evidencia. |
 | `domains.discovered.txt` | Dominios ajenos a `domains.txt` vistos en certificados. Si alguno es tuyo, añádelo y repite. |
 
 Lo que se guarda junto a la herramienta para la próxima vez:
@@ -34,6 +36,7 @@ Lo que se guarda junto a la herramienta para la próxima vez:
 | `domains.txt` | Los dominios que se escanean, uno por línea. |
 | `notes.txt` | Notas que salen en el informe, una por línea. Sirve para dominios parecidos que no se escanean. |
 | `wordlists/subdomains.txt` | Lista que usa `--wordlist` si no se indica otra. |
+| `signatures/web.yaml` | Los productos que reconoce `--fingerprint`. |
 | `output/` | Cada escaneo parte del más reciente: conserva al menos esa carpeta. |
 
 Con siete dominios y unos 500 hosts tarda alrededor de una hora, casi toda en el
@@ -89,8 +92,8 @@ exports de zona ninguna fila puede salir `COMPLIANT`.
 6. **Lista de palabras** (`--wordlist`): en cada dominio y zona hija,
    preguntando a los servidores de la propia zona. Así no pasa por un resolver
    público. Las zonas con comodín se saltan (todo respondería).
-7. **Certificados vistos al escanear**: si uno nombra otro host tuyo, también se
-   escanea.
+7. **Certificados y redirecciones vistos al escanear**: si uno nombra otro host
+   tuyo, también se escanea.
 
 ## Direcciones de otras organizaciones
 
@@ -285,6 +288,45 @@ Para comprobar solo esto, sin lista de palabras ni TLS:
     --no-crtsh --no-certspotter --no-subfinder
 ```
 
+### `--fingerprint` y `--fingerprint-only`
+
+Identifica el software que responde en cada servicio web. `run.sh` lo incluye
+siempre, salvo con `--no-fingerprint`; en `python -m cnsa_scan` hay que pedirlo.
+Los datos salen en `web.html`, `web.csv`, `web.json`, en las columnas `web_ports`,
+`web_title` y `web_software` de `hosts.csv` y en el dashboard.
+
+`--fingerprint-only` (`-fp` en `run.sh`) hace solo esto, sobre los nombres de
+`domains.txt`, su `www` y los del escaneo anterior. No consulta crt.sh,
+Certspotter ni subfinder, y no evalúa el TLS. Se puede combinar con `--zone`,
+`--previous`, `--wordlist` u `--origins`. Su carpeta termina en `-fp` y el
+siguiente escaneo no parte de ella.
+
+Qué pide a cada servicio:
+
+- Puertos: los de `--ports`, menos los de correo y LDAP, y sin TLS los de
+  `--http-ports` (80 y 8080). En el escaneo completo, solo los que tuvieron TLS.
+  Detrás de un CDN, solo 443 y 80: en los demás responde lo mismo.
+- `GET /`, las redirecciones que no salen de ese servicio (hasta 5) y el icono.
+  Una redirección a otro sitio se anota en `redirects_to` y no se visita.
+- Lee como mucho 512 KB por respuesta y dedica a cada servicio 5 veces
+  `--timeout`. Guarda los nombres de las cookies, no sus valores.
+- Si la dirección es tuya y el certificado de otra organización, no pide nada.
+
+Para añadir un producto basta una línea en `signatures/web.yaml`, dentro de su
+categoría:
+
+```yaml
+Application:
+  Mi portal: {title: '^Mi portal', headers: {x-mi-portal: '%v'}, implies: PHP}
+```
+
+`%v` es el número de versión. La cabecera del fichero explica cada pista. Si hay
+un error, el escaneo no empieza y dice en qué producto está.
+
+`web.json` guarda la pista de cada acierto (`clue`), para comprobar un resultado
+dudoso, y el hash del icono (`icon`), el mismo número que usa Shodan: dos hosts
+con el mismo icono suelen ser el mismo producto.
+
 ### `--ranges CIDR[,CIDR]`
 
 Bloques IP que te pertenecen (los que figuran en el RIR o te asignó el ISP).
@@ -322,6 +364,8 @@ sonda obtuvo respuesta definitiva; si no, el motor deja la fila en `UNKNOWN`.
 
 Puertos por defecto: 443, 8443, 4443, 465, 993, 995, 636. Los hosts que
 aparecen como MX se sondean además en 25 y 587 con STARTTLS.
+
+El HTTP sin TLS no se evalúa: solo se abre para identificar el software.
 
 Pendiente: vhost fuzzing sin DNS (`ffuf -H Host:`), STARTTLS LDAP en 389 (636
 sí), SSL 2.0, enumerar todas las IP de cada host.

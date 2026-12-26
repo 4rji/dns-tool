@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from dns_tool.reports import cell
 
-from . import discover
+from . import discover, web
 
 CLOUDS = {"AWS": "https://ip-ranges.amazonaws.com/ip-ranges.json",
           "Google Cloud": "https://www.gstatic.com/ipranges/cloud.json"}
@@ -43,7 +43,7 @@ def _hosting(address, ranges):
 
 
 # ---------------------------------------------------------------- hosts.csv
-def hosts(disc, results, external=True, previous=None, ranges=(), now=None):
+def hosts(disc, results, external=True, previous=None, ranges=(), now=None, services=()):
     """One row per name, in the order of the domains file."""
     now = now or datetime.now(timezone.utc)
     ports, versions, leaf, failed, others = defaultdict(set), defaultdict(set), {}, set(), defaultdict(list)
@@ -62,12 +62,13 @@ def hosts(disc, results, external=True, previous=None, ranges=(), now=None):
         else:
             failed.add(name)
 
-    rows = []
+    rows, pages = [], web.by_host(services)
     for name, entry in disc.names.items():
         records, cert = entry.get("records", {}), leaf.get(name)
         addresses = records.get("A", []) + records.get("AAAA", [])
         state = _state(name, entry, addresses, others[name], versions[name] or cert, name in failed, external)
         hosting, region = _hosting(addresses[0], ranges) if addresses else ("", "")
+        sites = pages.get(name, [])
         rows.append({
             "domain": max((d for d in disc.domains if name == d or name.endswith("." + d)), key=len),
             "hostname": name, "state": state,
@@ -82,6 +83,9 @@ def hosts(disc, results, external=True, previous=None, ranges=(), now=None):
             "days_to_expiry": _days_left(cert, now) if cert else "",
             "certificate_covers_name": ("yes" if _covers(cert, name) else "no") if cert else "",
             "third_party_certificate_names": " ".join(dict.fromkeys(others[name])),
+            "web_ports": " ".join(str(s["port"]) for s in sites),
+            "web_title": next((s["title"] for s in sites if s["title"]), ""),
+            "web_software": " | ".join(map(web.label, web.merged(sites))),
             "sources": " ".join(sorted(entry["sources"])),
         })
     return sorted(rows, key=lambda r: (disc.domains.index(r["domain"]), r["hostname"].split(".")[::-1]))
@@ -154,7 +158,9 @@ def findings(rows, results, disc, scan):
             "it is not possible to tell whether the address is still yours. If it was released, another customer of "
             "the provider can get it.",
             "**Action:** look for each address in the console of its provider (`hosting` and `region` in `hosts.csv`) "
-            "and delete the record if the address is no longer reserved.", _by_domain(silent)))
+            "and delete the record if the address is no longer reserved."
+            + (" The `web_title` and `web_software` columns tell what the marked ones show without TLS."
+               if any(r["web_ports"] for r in silent) else ""), _by_domain(silent, " (answers over plain HTTP)")))
     late, wrong = {}, {}
     for r in results:
         for cert in (c for c in r["certs"] if c["fqdn"]):
@@ -232,6 +238,9 @@ def findings(rows, results, disc, scan):
                 + ", ".join(f"{number} {result}" for result, number in sorted(asked.items())) + "."] if asked else []),
              *(["These subdomains are DNS zones of their own: " + ", ".join(f"`{c}`" for c in children)
                 + ". Export each one for a complete list of names."] if children else []),
+             *([f"The home page of {_count(scan['web'], 'web service')} was opened once to identify its software: "
+                "`web_software` in `hosts.csv`, and `web.html` with the detail. Nothing was logged into and no other page "
+                "was requested. Software that hides itself is not listed."] if scan.get("web") is not None else []),
              "Names come from certificate logs, earlier scans and, if it was used, a word list. A name with no public "
              "trace that is hard to guess only appears in a zone export.",
              f"TLS was tested on ports {scan['ports'].replace(',', ', ')}, on the first address of each name. The other "
@@ -260,8 +269,8 @@ def _table(header, rows):
     return "\n".join("| " + " | ".join(str(v).replace("|", "\\|") for v in line) + " |" for line in lines)
 
 
-def _by_domain(rows):
+def _by_domain(rows, web_mark=""):
     groups = defaultdict(list)
     for row in rows:
-        groups[row["domain"]].append(f"`{row['hostname']}`")
+        groups[row["domain"]].append(f"`{row['hostname']}`" + (web_mark if row["web_ports"] else ""))
     return "\n".join(f"- **{d}** ({len(names)}): {', '.join(names)}" for d, names in groups.items())

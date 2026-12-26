@@ -40,8 +40,8 @@ def choose(problems, read, show, ask=True, paint=lambda text, style: text):
     if not ready:
         show(paint("   No reviewer is available. The scan continues, but nobody will review the report.", "yellow"))
         return []
-    show(f"\n   When the scan ends, the report and its evidence (hostnames, addresses, certificates and weaknesses)\n"
-         f"   will be sent to {paint(companies(ready), "yellow")} for review.\n")
+    show(f"\n   When the scan ends, the report and its evidence (hostnames, addresses, certificates, web software\n"
+         f"   and weaknesses) will be sent to {paint(companies(ready), "yellow")} for review.\n")
     if not ask:
         return ready
     answers = options(ready)

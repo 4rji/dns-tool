@@ -1,6 +1,7 @@
 """summary_builder.py: every finding of the scan reaches the page and is marked with its reason."""
 import csv
 import html
+import json
 import re
 import subprocess
 import sys
@@ -17,11 +18,13 @@ CLEAN = "# External DNS and TLS exposure: findings\n\n## 1. CNSA\n\n## Notes\n\n
 
 
 class DashboardTest(unittest.TestCase):
-    def build(self, findings=CLEAN, hosts=(), services=(), domains=("example.com", "example.org")):
+    def build(self, findings=CLEAN, hosts=(), services=(), domains=("example.com", "example.org"), web=None):
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
             (work / "domains.txt").write_text("\n".join(domains) + "\n")
             (work / "findings.md").write_text(findings)
+            if web is not None:
+                (work / "web.json").write_text(json.dumps({"services": web}))
             for name, fields, rows in (("hosts.csv", HOSTS, [self.host("example.com"), *hosts]), ("inventory.csv", SERVICE, services)):
                 with (work / name).open("w", newline="") as stream:
                     writer = csv.DictWriter(stream, fields, restval="")
@@ -103,6 +106,45 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(list(why), ["nospf.example.com", "example.org"])
         self.assertEqual(why["nospf.example.com"], "There is no SPF record.")
         self.assertIn("no DMARC policy", why["example.org"])
+
+    def test_a_long_list_of_reasons_opens_in_a_window_that_fits_the_screen(self):
+        rows = "".join(f"| `n{n}.example.com` | 2026-12-20 | R11 |\n" for n in range(80))
+        page = self.build(CLEAN.replace("## 1. CNSA", "## 1. Certificates expired or about to expire (80)\n\n"
+                          "| Hostname | Valid until | Issuer |\n| --- | --- | --- |\n" + rows + "\n## 2. CNSA"))
+        why = self.reasons(page, "Other DNS and TLS findings by domain")["example.com"].split("\n")
+        self.assertEqual(sum("The certificate of" in line for line in why), 80)
+        self.assertRegex(page, r"#why\{[^}]*max-height:\d+vh")
+        self.assertRegex(page, r"#why ul\{[^}]*overflow-y:auto")
+        self.assertIn("why.showModal()", page)  # the browser places it, closes it with Esc and gives the focus back
+
+    @staticmethod
+    def web(fqdn, software=(), port=443, status=200, title="", **more):
+        return {"fqdn": fqdn, "port": port, "url": f"https://{fqdn}/", "status": status, "title": title, "layer": "direct",
+                "redirects_to": "", "note": "", "software": [{"name": n, "version": v, "category": c, "clue": "x", "order": o}
+                                                             for o, (n, v, c) in enumerate(software)]} | more
+
+    def test_the_web_column_is_short_and_opens_the_rest(self):
+        shop = (("WordPress", "6.4", "CMS"), ("PHP", "8.1", "Language"), ("nginx", "", "Web server"), ("jQuery", "3.7.1", "Library"))
+        edge = {**self.host("edge.example.com"), "hosting": "Cloudflare", "cdn": "Cloudflare"}
+        page = self.build(hosts=[self.host("shop.example.com"), edge, self.host("none.example.com")], web=[
+            self.web("shop.example.com", shop, title="Shop <b>&"), self.web("edge.example.com", [("Cloudflare", "", "CDN and security")],
+                                                                            title="Sign in")])
+        cells = {name: cell for name, cell in re.findall(
+            r'<td class="mono">([^<]+)</td>.*?<td class="small webcol">(.*?)</td>', page, re.S)}
+        shown = {name: html.unescape(re.sub(r"<[^>]+>", "", cell)) for name, cell in cells.items()}
+        self.assertEqual(shown["shop.example.com"], "WordPress 6.4, PHP 8.1 +2")
+        self.assertEqual(shown["edge.example.com"], "“Sign in” +1")  # the Hosting column already says Cloudflare
+        self.assertEqual(shown["none.example.com"], "")
+        self.assertNotIn("Cloudflare Cloudflare", page)
+        detail = html.unescape(re.search(r'data-why="([^"]*)"', cells["shop.example.com"])[1]).split("\n")
+        self.assertEqual(detail, ["https://shop.example.com/ answers 200: Shop <b>&", "CMS: WordPress 6.4", "Language: PHP 8.1",
+                                  "Web server: nginx", "Library: jQuery 3.7.1"])
+        self.assertIn("one visit to each home page", page)
+
+    def test_a_scan_without_the_fingerprint_has_no_web_column(self):
+        page = self.build()
+        self.assertNotIn("<th>Web</th>", page)
+        self.assertIn("DNS lookups and TLS handshakes only.", page)
 
     def test_results_without_a_rule_are_told(self):
         page = self.build(CLEAN.replace("## 1. CNSA", "## 1. Something new (3)\n\ntext\n\n## 2. CNSA"),

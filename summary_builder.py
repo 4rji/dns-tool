@@ -4,12 +4,13 @@
     python3 summary_builder.py [SCAN_FOLDER] [options]
 
 Without options it builds reports/summary from the newest scan in output/. The script only
-reads files: inventory.csv, hosts.csv and findings.md from the scan folder, the scope file of the scan
+reads files: inventory.csv, hosts.csv, findings.md and web.json from the scan folder, the scope file of the scan
 (--domains) with the notes.txt next to it, and policies/cnsa.yaml. It makes no network connection.
 """
 import argparse
 import csv
 import html
+import json
 import re
 import sys
 from collections import Counter, defaultdict
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import yaml
 
+from cnsa_scan import web
 from dns_tool.imports import load_domains
 
 HERE = Path(__file__).resolve().parent
@@ -164,6 +166,8 @@ HIDDEN = [r["hostname"] for r in HOSTS
           if r["hostname"] in SEEDS and r["state"] == "no longer exists" and r["sources"].split() == ["scope"]]
 HOSTS = [r for r in HOSTS if r["hostname"] not in HIDDEN]
 HOST = {r["hostname"]: r for r in HOSTS}
+WEB = (web.by_host(json.loads((SCAN / "web.json").read_text(encoding="utf-8"))["services"])
+       if (SCAN / "web.json").exists() else None)  # None: a scan without the web fingerprint
 BY_DOMAIN = defaultdict(list)
 for r in HOSTS:
     BY_DOMAIN[domain_of(r["hostname"]) or r["domain"]].append(r)
@@ -179,7 +183,7 @@ UNCLASSIFIED += [f"{n} names have the state \u201c{s}\u201d, which has no rule."
                  Counter(r["state"] for r in HOSTS).items() if s not in KNOWN_STATES]
 UNCLASSIFIED += [f"{kind}: {', '.join(x if isinstance(x, str) else x[0] for x in found)} (outside the listed domains)."
                  for d in list(per) if d not in DOMAINS for kind, found in per[d].items() if found]
-SOURCES = {"scope": "the requested list", "previous-scan": "earlier scans", "ct": "certificate transparency logs",
+SOURCES = {"scope": "the requested list", "previous-scan": "earlier scans", "redirect": "redirects of your web pages", "ct": "certificate transparency logs",
            "wordlist": "a word list", "subfinder": "subfinder", "zone": "zone exports", "export": "DNS exports",
            "origins": "the origins file", "san": "names inside the certificates found",
            "delegation": "DNS delegations"}
@@ -443,7 +447,7 @@ def finding_reasons(d):
 
 def why_button(title, reasons, rule=False):
     label = f"What red means: {title}" if rule else f"Why {title} needs attention"
-    return (f'<button type="button" class="why{" rule" if rule else ""}" aria-label="{e(label)}" '
+    return (f'<button type="button" class="why{" rule" if rule else ""}" aria-label="{e(label)}" title="{e(label)}" '
             f'data-title="{"What red means here" if rule else e(title)}" data-why="{e(chr(10).join(reasons))}">?</button>')
 
 
@@ -483,7 +487,8 @@ def overview():
     <div class="kpi bad"><b>{num(t["badsuite"])}</b><span>offer suites not on the CNSA list</span></div>
     <div class="kpi"><b>{num(t["ok1"])} / {num(t["ok2"])}</b><span>meet CNSA 1.0 / 2.0</span></div>
   </div>
-  <p class="meta">External, read-only scan of {window}: DNS lookups and TLS handshakes only.
+  <p class="meta">External, read-only scan of {window}: DNS lookups{
+  " and TLS handshakes only" if WEB is None else ", TLS handshakes and one visit to each home page"}.
   The FQDN list is also in <a href="cnsa-fqdns.csv">cnsa-fqdns.csv</a>, one row per service.</p>
 </section>''']
 
@@ -577,6 +582,8 @@ def overview():
         "Behind Cloudflare, the certificate and suites are Cloudflare's edge settings for the zone. The server "
         "behind it cannot be reached from outside and is not rated.",
         "Only names with a completed TLS handshake are rated. The rest are listed under All names in each tab.",
+        "" if WEB is None else ("The Web column of All names comes from one visit to each home page, without logging in. Software "
+                                "that hides itself is not listed, and the versions are the ones that the pages say."),
     ] + [e(n) for n in NOTES]
     out.append('<section class="card"><h2>Scope and limits</h2><ul class="plain">'
                + "".join(f"<li>{x}</li>" for x in limits if x) + "</ul></section>")
@@ -813,22 +820,45 @@ STATE_CLASS = {"live, TLS": "st-live", "broken alias": "st-bad", "address used b
                "private address": "st-warn", "live, TLS handshake fails": "st-warn"}
 
 
+def web_cell(host):
+    """The main software of a host in a few words. The rest opens in the window of the reasons."""
+    name = host["hostname"]
+    sites = (WEB or {}).get(name)
+    if not sites:
+        return ""
+    software = web.merged(sites)
+    groups = defaultdict(list)
+    for item in software:
+        groups[item["category"]].append(web.label(item))
+    detail = [f"{s['url']} answers {s['status']}" + (f": {s['title']}" if s["title"] else "")
+              + (f", and sends to {s['redirects_to']}" if s["redirects_to"] else "") + (f" ({s['note']})" if s["note"] else "")
+              for s in sites] + [f"{group}: {', '.join(items)}" for group, items in groups.items()]
+    # The CDN is already in the Hosting column: the title of the page says more.
+    main = [web.label(x) for x in software if x["category"] not in web.MINOR and x["name"] not in (host["hosting"], host["cdn"])][:2]
+    title = next((s["title"] for s in sites if s["title"]), "")
+    shown = ", ".join(main) or (f"“{title[:32].strip()}{'…' if len(title) > 32 else ''}”" if title else f"answers {sites[0]['status']}")
+    more = f" <b>+{len(software) - len(main)}</b>" if len(software) > len(main) else ""
+    return (f'<button type="button" class="web" aria-label="{e(f"Web fingerprint of {name}")}" data-title="{e(name)}" '
+            f'data-why="{e(chr(10).join(detail))}">{e(shown)}{more}</button>')
+
+
 def names_table(d):
     sid, rows = slug(d), BY_DOMAIN.get(d, [])
     counts = Counter(r["state"] for r in rows).most_common()
     body = "".join(f'''<tr><td class="mono">{e(r["hostname"])}</td>
-<td><span class="state {STATE_CLASS.get(r["state"], "st-muted")}">{e(r["state"])}</span></td>
+<td class="statecol"><span class="state {STATE_CLASS.get(r["state"], "st-muted")}">{e(r["state"])}</span></td>
 <td class="mono small">{e(r["addresses"])}</td><td class="mono small">{e(r["alias"])}</td>
-<td class="small">{e(" ".join(x for x in (r["hosting"], r["cdn"]) if x))}</td><td class="small">{e(r["tls_ports"])}</td>
+<td class="small">{e(" ".join(dict.fromkeys(x for x in (r["hosting"], r["cdn"]) if x)))}</td>{"" if WEB is None else
+f'<td class="small webcol">{web_cell(r)}</td>'}<td class="small">{e(r["tls_ports"])}</td>
 <td class="small nowrap">{e(r["key"])}</td><td class="small nowrap">{e(r["expires"])}</td></tr>''' for r in rows)
     summary = " · ".join(f"{e(k)} {v}" for k, v in counts)
     return f'''
 <h3 class="band" id="{sid}-names">All names</h3>
 <details class="block"><summary>Every name found under {e(d)} ({num(len(rows))})</summary>
   <p class="small muted">{summary}</p>
-  <div class="tools"><input type="search" placeholder="Filter by name, state, address…" data-filter="{sid}-names-table"></div>
+  <div class="tools"><input type="search" placeholder="Filter by name, state, address{"" if WEB is None else ", software"}…" data-filter="{sid}-names-table"></div>
   <div class="scroll"><table class="grid" id="{sid}-names-table"><thead><tr><th>Hostname</th><th>State</th><th>Addresses</th>
-  <th>Alias</th><th>Hosting</th><th>TLS ports</th><th>Key</th><th>Expires</th></tr></thead><tbody>{body}</tbody></table></div>
+  <th>Alias</th><th>Hosting</th>{"" if WEB is None else "<th>Web</th>"}<th>TLS ports</th><th>Key</th><th>Expires</th></tr></thead><tbody>{body}</tbody></table></div>
 </details>'''
 
 
@@ -928,7 +958,7 @@ background:var(--page);color:var(--ink)}
 .count{font-size:13px;padding:1px 9px;border-radius:20px;background:color-mix(in srgb,var(--d) 18%,var(--panel))}
 .action{font-size:14px;margin:4px 0 8px}
 dl.kv{grid-template-columns:170px 1fr}
-.state{font-size:12.5px;padding:1px 8px;border-radius:20px;white-space:nowrap;background:color-mix(in srgb,#5d6673 12%,var(--panel))}
+.statecol{min-width:164px}.state{display:inline-block;font-size:12.5px;line-height:1.35;padding:2px 8px;border-radius:11px;background:color-mix(in srgb,#5d6673 12%,var(--panel))}
 .st-live{background:var(--ok-bg);color:var(--ok)}.st-bad{background:var(--bad-bg);color:var(--bad)}
 .st-warn{background:var(--c1-bg);color:var(--c1)}.st-muted{color:var(--muted)}
 ul.plain{margin:0;padding-left:18px}ul.plain li{margin:4px 0;font-size:14px}
@@ -941,13 +971,21 @@ dl{grid-template-columns:1fr}nav.tabs{flex-wrap:nowrap;overflow-x:auto}nav.tabs 
 td.dn.attn>a,td.n.attn,td.n.attn a,td.small.attn,.attn-text{color:var(--alert);font-weight:600}
 .grid tr td.attn{background:color-mix(in srgb,var(--alert) 8%,var(--panel))}
 .why{width:18px;height:18px;padding:0;margin-left:7px;border-radius:50%;border:1px solid var(--alert);background:var(--panel);color:var(--alert);
-font:700 11px/1 system-ui,sans-serif;cursor:help;vertical-align:1px}
+font:700 11px/1 system-ui,sans-serif;cursor:pointer;vertical-align:1px}
 .why.rule{border-color:var(--muted);color:var(--muted)}
-.why:hover,.why:focus-visible,.why[aria-describedby]{background:var(--alert);color:var(--panel)}
-.why.rule:hover,.why.rule:focus-visible,.why.rule[aria-describedby]{background:var(--muted)}
-#why{position:fixed;z-index:20;width:max-content;max-width:min(400px,calc(100vw - 24px));padding:10px 14px;border-radius:9px;background:var(--panel);
-color:var(--ink);border:1px solid var(--line);box-shadow:0 6px 24px rgba(0,0,0,.22);font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}
-#why ul{margin:4px 0 0;padding-left:17px}#why li{margin:4px 0}
+.why:hover,.why:focus-visible{background:var(--alert);color:var(--panel)}
+.why.rule:hover,.why.rule:focus-visible{background:var(--muted)}
+td.webcol{min-width:170px}.web{font:inherit;text-align:left;padding:0;border:0;background:none;color:var(--link);cursor:pointer;text-decoration:underline dotted;
+text-underline-offset:3px}.web b{color:var(--muted);font-weight:600;white-space:nowrap}
+#why{box-sizing:border-box;width:fit-content;min-width:min(420px,92vw);max-width:min(860px,92vw);max-height:88vh;padding:0;overflow:hidden;
+border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 12px 48px rgba(0,0,0,.3);
+font-size:14.5px;line-height:1.5;overflow-wrap:anywhere}
+#why[open]{display:flex;flex-direction:column}#why::backdrop{background:rgba(10,12,16,.45)}
+#why header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 12px 10px 20px;font-size:16px;
+background:color-mix(in srgb,#5d6673 12%,var(--panel));border-bottom:1px solid var(--line)}
+#why header button{flex:none;width:32px;height:32px;border:0;border-radius:8px;background:none;color:var(--muted);font:22px/1 system-ui,sans-serif;cursor:pointer}
+#why header button:hover{background:var(--line);color:var(--ink)}
+#why ul{margin:0;padding:10px 22px 14px 38px;overflow-y:auto;overscroll-behavior:contain;outline:0}#why li{margin:6px 0}
 :root{--alert:#c62828}@media (prefers-color-scheme:dark){:root{--alert:#ff8a80}}
 """
 
@@ -968,26 +1006,19 @@ addEventListener('hashchange',()=>show(decodeURIComponent(location.hash.slice(1)
 show(decodeURIComponent(location.hash.slice(1)));
 document.querySelectorAll('input[data-filter]').forEach(i=>i.addEventListener('input',()=>{
   const q=i.value.trim().toLowerCase();
-  document.querySelectorAll('#'+i.dataset.filter+' tbody tr').forEach(r=>r.hidden=q&&!r.textContent.toLowerCase().includes(q));
+  const text=r=>[r.textContent,...[...r.querySelectorAll('[data-why]')].map(b=>b.dataset.why)].join(' ').toLowerCase();
+  document.querySelectorAll('#'+i.dataset.filter+' tbody tr').forEach(r=>r.hidden=q&&!text(r).includes(q));
 }));
-// "?" buttons: hover, focus or tap shows the reason
-const why=document.body.appendChild(Object.assign(document.createElement('div'),{id:'why',role:'tooltip',hidden:true}));
-let whyFor=null;
-function hideWhy(){if(whyFor)whyFor.removeAttribute('aria-describedby');whyFor=null;why.hidden=true}
-function showWhy(b){
-  hideWhy();whyFor=b;b.setAttribute('aria-describedby','why');
-  const t=document.createElement('b'),u=document.createElement('ul');t.textContent=b.dataset.title;
-  b.dataset.why.split('\\n').forEach(x=>u.appendChild(document.createElement('li')).textContent=x);
-  why.replaceChildren(t,u);why.hidden=false;
-  const r=b.getBoundingClientRect(),h=why.offsetHeight,below=r.bottom+8+h<=innerHeight;
-  why.style.left=Math.max(12,Math.min(r.left-14,innerWidth-why.offsetWidth-12))+'px';
-  why.style.top=(below?r.bottom+8:Math.max(8,r.top-h-8))+'px';
-}
-document.querySelectorAll('.why').forEach(b=>{
-  b.addEventListener('mouseenter',()=>showWhy(b));b.addEventListener('mouseleave',hideWhy);
-  b.addEventListener('focus',()=>showWhy(b));b.addEventListener('blur',hideWhy);b.addEventListener('click',()=>showWhy(b));
-});
-addEventListener('keydown',ev=>{if(ev.key==='Escape')hideWhy()});addEventListener('scroll',hideWhy,true);
+// "?" buttons and the Web column: the detail opens in a window that always fits the screen and scrolls when it is long
+const why=document.body.appendChild(Object.assign(document.createElement('dialog'),{id:'why'}));
+why.setAttribute('aria-labelledby','why-title');
+why.innerHTML='<header><b id="why-title"></b><button type="button" aria-label="Close">×</button></header><ul tabindex="0" autofocus></ul>';
+document.querySelectorAll('[data-why]').forEach(b=>b.addEventListener('click',()=>{
+  why.querySelector('b').textContent=b.dataset.title;
+  why.querySelector('ul').replaceChildren(...b.dataset.why.split('\\n').map(x=>Object.assign(document.createElement('li'),{textContent:x})));
+  why.showModal();
+}));
+why.addEventListener('click',ev=>{if(ev.target===why||ev.target.closest('button'))why.close()});
 """
 
 

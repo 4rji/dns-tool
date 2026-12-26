@@ -1,7 +1,7 @@
 # run.sh
 
-Busca los subdominios de una lista de dominios, revisa su TLS y sus certificados, y genera los informes y el
-dashboard. Todo con un comando:
+Busca los subdominios de una lista de dominios, revisa su TLS y sus certificados, identifica su software web y genera
+los informes y el dashboard. Todo con un comando:
 
 ```sh
 ./run.sh dominios.txt
@@ -27,9 +27,11 @@ Si `example.com` está en la lista, no hace falta añadir sus subdominios: ya lo
 |---|---|
 | Escaneo completo | `./run.sh dominios.txt` |
 | Revisar solo los nombres de la lista (rápido) | `./run.sh subdominios.txt --wordlist /dev/null --no-crtsh --no-certspotter --no-subfinder` |
+| Solo el fingerprint web: qué software responde en cada host | `./run.sh dominios.txt -fp` |
 | Solo buscar subdominios, sin conectarse a los hosts | `./run.sh dominios.txt --no-tls` |
 | Solo comprobar la transferencia de zona (AXFR) | `./run.sh dominios.txt --no-tls --wordlist /dev/null --no-crtsh --no-certspotter --no-subfinder` |
 | Escaneo completo sin AXFR | `./run.sh dominios.txt --no-axfr` |
+| Escaneo completo sin abrir las páginas | `./run.sh dominios.txt --no-fingerprint` |
 | Escaneo completo sin la validación por IA | `./run.sh dominios.txt -sk` |
 | Escaneo completo con la validación por IA, sin preguntar | `./run.sh dominios.txt -y` |
 | Escaneo con la zona exportada | `./run.sh dominios.txt --zone example.com=/ruta/example.com.zone` |
@@ -46,8 +48,9 @@ de los tuyos que aparezcan en sus certificados.
    Repite la búsqueda en cada subzona que encuentra.
 5. Resuelve los nombres por DNS.
 6. Revisa el TLS y los certificados de cada host.
-7. Genera los informes y el dashboard, y lo abre si hay escritorio.
-8. Pide a los revisores elegidos que comparen el dashboard con los datos del escaneo y muestra un resumen.
+7. Abre una vez la portada de cada servicio web para identificar su software.
+8. Genera los informes y el dashboard, y lo abre si hay escritorio.
+9. Pide a los revisores elegidos que comparen el dashboard con los datos del escaneo y muestra un resumen.
 
 Con 7 dominios y unos 500 hosts tarda alrededor de una hora. La lista de palabras prueba unos 20.900 nombres por cada
 línea y subzona, y no muestra progreso. Los resultados se escriben al final: si usas SSH, ejecútalo dentro de `tmux`.
@@ -60,6 +63,9 @@ Van después del archivo y se pueden combinar.
 |---|---|
 | `-sk`, `--skip-ai-validation` | No hace la validación por IA. Puede ir en cualquier posición. |
 | `-y`, `--yes` | Hace la validación por IA con los revisores disponibles, sin preguntar. Puede ir en cualquier posición. |
+| `-fp`, `--fingerprint-only` | Hace solo el fingerprint web. Puede ir en cualquier posición. |
+| `--no-fingerprint` | Escaneo completo sin el fingerprint web. |
+| `--http-ports P,P` | Puertos sin TLS que prueba el fingerprint. Por defecto 80 y 8080. |
 | `--no-tls` | Solo descubrimiento. No genera informes ni dashboard, solo `discovery.json`. |
 | `--no-axfr` | No pide la transferencia de zona. |
 | `--wordlist RUTA` | Usa otra lista de palabras. Con `/dev/null` no prueba ninguna. |
@@ -85,7 +91,9 @@ carpeta donde estés.
 | Archivo | Contenido |
 |---|---|
 | `output/<fecha>Z/findings.md` | Qué arreglar, lo más urgente primero. **Empieza aquí.** |
-| `output/<fecha>Z/hosts.csv` | Una fila por nombre: estado, IP, proveedor, certificado y versiones TLS. |
+| `output/<fecha>Z/hosts.csv` | Una fila por nombre: estado, IP, proveedor, certificado, versiones TLS y software web. |
+| `output/<fecha>Z/web.html` | Fingerprint web: totales por producto y una tabla con filtro. `web.csv` tiene los mismos datos. |
+| `output/<fecha>Z-fp/` | Lo mismo, cuando se ejecuta con `-fp`. |
 | `output/<fecha>Z/index.html` | Evaluación CNSA detallada. |
 | `output/<fecha>Z/discovery.json` | Todos los nombres, de dónde salieron y el resultado de AXFR por servidor. |
 | `output/<fecha>Z/scan.log` | Lo que salió en pantalla. |
@@ -95,9 +103,24 @@ carpeta donde estés.
 `output/` y `reports/` contienen datos sensibles, así que git los ignora. Haz tu propia copia de los que quieras
 conservar.
 
+## Fingerprint web
+
+Dice qué software y qué versión responde en cada host: CMS, aplicaciones, frameworks, servidores, CDN… En el dashboard es
+la columna «Web» de «All names»: muestra lo principal y al hacer clic se abre el resto.
+
+Con `-fp` hace solo esto, sobre los nombres de la lista, su `www` y todos los del último escaneo. Por eso conviene haber
+hecho antes uno completo. No consulta fuentes públicas, no evalúa el TLS y no envía nada a la IA.
+
+- Hace lo mismo que un navegador al abrir la dirección: pide la portada, sigue las redirecciones que no salen de ese
+  servicio y pide el icono. No inicia sesión, no recorre la web y no prueba otras rutas.
+- Si la dirección responde con el certificado de otra organización, no le pide nada y lo avisa.
+- Solo ve lo que la portada enseña. Un producto que se oculta no sale, y la versión es la que dice la página.
+- Si un CDN pide comprobar el navegador, lo indica: la web de detrás no se ha visto.
+- Los productos están en `signatures/web.yaml`, unos 370. El propio archivo explica cómo añadir los tuyos.
+
 ## Validación por IA
 
-**Envía el informe y los datos del escaneo a OpenAI, a Anthropic o a los dos**, así que pide confirmación antes de empezar el
+**Envía el informe y los datos del escaneo, incluido el software web, a OpenAI, a Anthropic o a los dos**, así que pide confirmación antes de empezar el
 escaneo. Primero mira cuáles están instalados y con la sesión iniciada:
 
 | Respuesta | Resultado |
@@ -134,6 +157,7 @@ nada en el servidor, pero queda en sus registros.
 | `crt.sh ...: attempt 1 failed: HTTP Error 502` | crt.sh está saturado. Reintenta solo hasta 5 veces y, si no puede, sigue sin él. |
 | `Certspotter ...: 0 certificates` | No hay certificados nuevos desde el último escaneo. Los nombres anteriores se conservan. |
 | `starting from the N names of ...` | Carga los nombres del último escaneo y descarta los que no son de tu lista. |
+| `no earlier scan: only the names of the list ...` | Con `-fp` y sin un escaneo anterior solo mira la lista y su `www`. |
 | `child zone: ...` | Encontró una subzona con sus propios servidores DNS y también la revisa. |
 | `zone transfer not checked on ...` | Ese nombre no es una zona propia, o no se encontraron sus servidores DNS. |
 | `UNKNOWN` en CNSA | Falta evidencia. Sin exportar la zona, ninguna fila puede salir `COMPLIANT`. |

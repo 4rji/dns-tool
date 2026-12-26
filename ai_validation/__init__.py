@@ -35,7 +35,7 @@ RUNNING = "AI_VALIDATION_RUNNING"  # set for the reviewers; run.sh refuses to st
 PAID = re.compile(r"(OPENAI|CODEX|AZURE_OPENAI|ANTHROPIC)_.*(KEY|TOKEN|URL)|CLAUDE_CODE_USE_\w+")
 SESSION = ("CLAUDECODE", "CLAUDE_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL")  # left by a Claude session around this one
 NEEDED = ("findings.md", "hosts.csv", "inventory.csv")
-RAW = ("certs.json", "tls.json", "dns.json", "third-party-addresses.json")
+RAW = ("certs.json", "tls.json", "dns.json", "third-party-addresses.json", "web.json")
 SERVICE = ("fqdn", "zone", "layer", "port", "provider", "issuer", "key_algorithm", "key_size", "curve", "not_before",
            "expiration_date", "dns_names", "tls_version", "cipher_suites", "key_exchange", "cnsa_1_0", "cnsa_2_0")
 QUIET = {"live, TLS", "no longer exists", "exists, no address", "no DNS answer", "certificate wildcard"}

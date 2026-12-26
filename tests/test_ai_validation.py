@@ -318,6 +318,17 @@ esac'''), ("open", "#!/bin/sh\n"), ("xdg-open", "#!/bin/sh\n")):
     def test_discovery_only_has_nothing_to_validate(self):
         self.assertNotIn("ai_validation", self.run_script("domains.txt", "--no-tls")[2])
 
+    def test_only_the_fingerprint_in_any_position(self):
+        for options in (("domains.txt", "-fp", "--ports", "443"), ("--fingerprint-only", "domains.txt", "-y", "--ports", "443")):
+            with self.subTest(options):
+                code, console, calls = self.run_script(*options)
+                self.assertEqual(code, 0)
+                self.assertRegex(calls, r"-m cnsa_scan --fingerprint-only --ports 443 --domains \S+ --out output/\d+T\d+Z-fp\n")
+                self.assertRegex(console, r"Web fingerprint: \S+Z-fp/web\.html")
+                for other in ("ai_validation", "summary_builder", "--wordlist", "--axfr"):
+                    self.assertNotIn(other, calls)
+        self.assertIn(" --fingerprint ", self.run_script("domains.txt")[2])  # part of the full scan
+
     def test_a_reviewer_cannot_start_a_scan(self):
         code, console, calls = self.run_script("domains.txt", AI_VALIDATION_RUNNING="1")
         self.assertEqual((code, calls), (1, ""))

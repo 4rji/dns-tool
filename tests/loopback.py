@@ -152,6 +152,42 @@ class Web(Service):
         self.url = f"http://127.0.0.1:{self.port}/"
 
 
+class Site(Service):
+    """A web service, with TLS when it gets a certificate.
+
+    ``pages`` is {path: (status, [(header, value)], body)}, or a function that gets the handler and answers by itself.
+    ``asked`` has the Host and the path of every request.
+    """
+
+    def __init__(self, pages, address="127.0.0.1", port=0, pem=None):
+        self.asked = []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.asked.append((self.headers["Host"], self.path))
+                if callable(pages):
+                    pages(self)
+                    return
+                status, headers, body = pages.get(self.path, (404, [], b"not here"))
+                self.send_response_only(status)
+                for name, value in headers:
+                    self.send_header(name, value)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer((address, port), Handler)
+        server.handle_error = lambda *_: None  # a visitor that hangs up is part of the tests
+        if pem:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(pem)
+            server.socket = context.wrap_socket(server.socket, server_side=True)
+        super().__init__(server)
+
+
 def certificate(folder, names, issued_by_ca=True):
     """PEM file with a certificate for ``names``. Returns its path."""
     path, ca = folder / (names[0].replace("*", "_") + ".pem"), folder / "ca.pem"

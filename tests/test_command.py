@@ -12,7 +12,7 @@ import dns.rcode
 
 from cnsa_scan import __main__ as command
 from cnsa_scan import discover
-from tests.loopback import DNS, TLS, Transfers, Web, certificate
+from tests.loopback import DNS, TLS, Site, Transfers, Web, certificate
 
 NAMES = {
     "example.com": {"NS": ["ns.example.com."]},
@@ -21,6 +21,7 @@ NAMES = {
     "own.lab.example.com": {"A": ["127.0.0.1"]},
     "taken.example.com": {"A": ["127.0.0.2"]},
     "seen-later.example.com": {"A": ["127.0.0.1"]},
+    "only-a-redirect.example.com": {"A": ["127.0.0.1"]},
     "remembered.example.com": {"CNAME": ["deleted.example.net."]},
     "payroll.lab.example.com": {"CNAME": ["deleted.example.net."]},
 }
@@ -46,7 +47,7 @@ class CommandTest(unittest.TestCase):
                               (command, {"OUTPUT": self.folder / "output", "DEFAULT_DOMAINS": self.folder / "domains.txt",
                                          "DEFAULT_WORDS": self.folder / "words.txt", "Discovery": self.discovery})):
             self.enterContext(mock.patch.multiple(target, **value))
-        self.certspotter = certspotter
+        self.crtsh, self.certspotter = crtsh, certspotter
 
     def discovery(self, domains, resolvers, *options):
         found = discover.Discovery(domains, ["127.0.0.1"], *options)
@@ -174,6 +175,83 @@ class CommandTest(unittest.TestCase):
         self.assertEqual((self.own.connections, self.taken.connections), (0, 0))
         self.assertEqual(sorted(p.name for p in out.iterdir()), ["discovery.json", "dns.json", "domains.discovered.txt"])
         self.assertIn("own.lab.example.com", json.loads((out / "discovery.json").read_text())["names"])
+
+    def web_sites(self):
+        """An own site with and without TLS, and the same ports on the address that somebody else has now."""
+        own = certificate(self.folder, ["own.lab.example.com", "seen-later.example.com"])
+        page = b'<title>=Own &amp; mine</title><meta name="generator" content="WordPress 6.4.2">'
+        self.secure = self.enterContext(Site({"/": (200, [("Server", "nginx/1.24.0")], page)}, pem=own))
+        self.plain = self.enterContext(Site({"/": (301, [("Location", "https://only-a-redirect.example.com/")], b"")}))
+        self.theirs = [self.enterContext(Site({"/": (200, [], b"theirs")}, "127.0.0.2", site.port, pem)) for site, pem in (
+            (self.secure, certificate(self.folder, ["app.other.net"])), (self.plain, None))]
+        return "--ports", str(self.secure.port), "--http-ports", str(self.plain.port)
+
+    def test_the_web_fingerprint_joins_the_full_scan(self):
+        out = self.run_command("--fingerprint", *self.web_sites())
+        rows = self.rows(out)
+        row = rows["own.lab.example.com"]
+        self.assertEqual((row["web_title"], row["web_software"]), ("'=Own & mine", "WordPress 6.4.2 | PHP | nginx 1.24.0"))
+        self.assertEqual(set(row["web_ports"].split()), {str(self.secure.port), str(self.plain.port)})
+        self.assertEqual(rows["only-a-redirect.example.com"]["sources"], "redirect")  # nothing else names it, and it is scanned too
+        self.assertEqual(rows["only-a-redirect.example.com"]["state"], "live, TLS")
+        self.assertEqual([site.asked for site in self.theirs], [[], []])
+        self.assertEqual(rows["taken.example.com"]["web_software"], "")
+        self.assertIn("web services was opened once", (out / "findings.md").read_text())
+        self.assertLessEqual({"web.json", "web.csv", "web.html", "index.html", "findings.md"}, {p.name for p in out.iterdir()})
+
+    def test_only_the_fingerprint(self):
+        previous = self.folder / "output" / "20200101T000000Z"
+        previous.mkdir(parents=True)
+        (previous / "hosts.csv").write_text("hostname,state\nown.lab.example.com,x\ntaken.example.com,x\n", encoding="utf-8")
+        self.run_command("--fingerprint-only", *self.web_sites())
+        out, = (self.folder / "output").glob("*-fp")
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["web.csv", "web.html", "web.json"])
+        self.assertEqual((self.crtsh.asked, self.certspotter.asked), ([], []))
+        data = json.loads((out / "web.json").read_text())
+        self.assertEqual({(s["fqdn"], s["status"]) for s in data["services"]}, {
+            ("own.lab.example.com", 200), ("own.lab.example.com", 301),
+            ("only-a-redirect.example.com", 200), ("only-a-redirect.example.com", 301)})
+        self.assertEqual([(o["fqdn"], o["other_owner"]) for o in data["other_organizations"]], [("taken.example.com", ["app.other.net"])])
+        self.assertEqual([site.asked for site in self.theirs], [[], []])
+        self.assertEqual(command.latest(True), previous / "hosts.csv")  # the next scan does not start from here
+        self.assertIn(str(out / "web.html"), self.console.getvalue())
+
+    def test_no_page_is_opened_without_the_option_or_without_touching_hosts(self):
+        ports = self.web_sites()
+        out = self.run_command("--fingerprint", "--no-tls", *ports, "--out", str(self.folder / "output" / "names"))
+        self.assertEqual([p.name for p in out.glob("web.*")], [])
+        self.run_command("--fingerprint", *ports, "--no-fingerprint")
+        self.assertEqual((self.secure.asked, self.plain.asked), ([], []))
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            command.arguments(["--fingerprint-only", "--no-tls"])
+
+    def test_a_site_that_makes_up_names_does_not_keep_the_scan_going(self):
+        def another(handler):
+            handler.send_response(302)
+            handler.send_header("Location", f"http://n{len(site.asked)}.any.example.com/")
+            handler.end_headers()
+
+        self.dns.table = {"example.com": {"A": ["127.0.0.1"]}, "*.any.example.com": {"A": ["127.0.0.1"]}}
+        with Site(another) as site:
+            self.run_command("--fingerprint-only", "--http-ports", str(site.port))
+            self.assertLess(len(site.asked), 5)
+
+    def test_a_mistake_in_the_options_stops_before_the_scan(self):
+        with self.assertRaises((SystemExit, ValueError)):
+            self.run_command("--fingerprint", "--http-ports", "eighty")
+        self.assertEqual((self.crtsh.asked, self.own.connections), ([], 0))
+
+    def test_a_mistake_in_the_signatures_stops_before_the_scan(self):
+        with mock.patch.object(command.web, "Signatures", side_effect=ValueError("web.yaml: Mine: wrong")), \
+                self.assertRaisesRegex(SystemExit, "Mine: wrong"):
+            self.run_command("--fingerprint")
+        self.assertEqual((self.crtsh.asked, self.own.connections), ([], 0))
+
+    def test_the_report_does_not_depend_on_the_web_page(self):
+        with mock.patch.object(command.web, "write", side_effect=ValueError("no room")):
+            out = self.run_command("--fingerprint", *self.web_sites())
+        self.assertIn("- web.html is missing: no room", (out / "findings.md").read_text())
+        self.assertIn("WordPress 6.4.2", self.rows(out)["own.lab.example.com"]["web_software"])
 
     def test_a_folder_can_be_chosen(self):
         self.run_command("--out", str(self.folder / "output" / "mine"))

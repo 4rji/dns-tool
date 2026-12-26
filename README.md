@@ -19,6 +19,8 @@ what to fix. One command does it all:
 - **Open zone transfers (AXFR)**: name servers that give a copy of the whole zone to anyone who asks.
 - **TLS problems**: old protocol versions, weak ciphers and key exchange, and certificates that are expired, about to
   expire or issued for another name.
+- **Web software**: which product and version answers on each host (CMS, applications, frameworks, servers, CDN), from
+  what its home page shows.
 - **Mail records**: SPF, DMARC, MX and CAA of each domain.
 - **CNSA 1.0 and 2.0 readiness**, including post-quantum ML-KEM and ML-DSA. Each service is rated `COMPLIANT`,
   `NON-COMPLIANT` or `UNKNOWN`.
@@ -54,8 +56,10 @@ A scan of 7 domains with about 500 hosts takes around an hour. Results are writt
 |---|---|
 | Full scan and dashboard | `./run.sh domains.txt` |
 | Only the names in the list (fast) | `./run.sh hosts.txt --wordlist /dev/null --no-crtsh --no-certspotter --no-subfinder` |
+| Only the web fingerprint: the software of each host | `./run.sh domains.txt -fp` |
 | Discovery only, no connection to the hosts | `./run.sh domains.txt --no-tls` |
 | Full scan without the zone transfer check | `./run.sh domains.txt --no-axfr` |
+| Full scan without opening the home pages | `./run.sh domains.txt --no-fingerprint` |
 | Add a zone export | `./run.sh domains.txt --zone example.com=/path/example.com.zone` |
 | Full scan without the AI validation | `./run.sh domains.txt -sk` |
 | Full scan with the AI validation, without the question | `./run.sh domains.txt -y` |
@@ -70,9 +74,10 @@ Each run gets a folder named after its UTC start time.
 | File | Contents |
 |---|---|
 | `output/<time>/findings.md` | What to fix, most urgent first. **Start here.** |
-| `output/<time>/hosts.csv` | One row per name: state, address, provider, certificate and TLS versions |
+| `output/<time>/hosts.csv` | One row per name: state, address, provider, certificate, TLS versions and web software |
 | `output/<time>/index.html` | Detailed CNSA assessment |
-| `output/<time>/*.json` | Raw DNS, certificate and TLS evidence |
+| `output/<time>/web.html` | Web fingerprint: software totals and a table to filter. `web.csv` has the same data. With `-fp` the folder ends in `-fp` |
+| `output/<time>/*.json` | Raw DNS, certificate, TLS and web evidence |
 | `reports/<time>/index.html` | Dashboard with one tab per domain |
 | `reports/<time>/ai-validation.md` | Possible errors of the dashboard, found by Codex and Claude. The `.json` file has the full answers |
 
@@ -85,11 +90,29 @@ Each run gets a folder named after its UTC start time.
 1. **Discover** names from every source, and repeat the search in each child zone found.
 2. **Resolve** them and flag dead names, broken aliases and private addresses.
 3. **Probe** TLS on ports 443, 8443, 4443, 465, 993, 995 and 636, plus 25 and 587 on mail servers.
-4. **Assess** the evidence against the policy in `policies/cnsa.yaml`.
-5. **Report** the findings, the CSV files and the dashboard.
+4. **Identify** the web software: open each home page once, on the ports with TLS and on 80 and 8080.
+5. **Assess** the evidence against the policy in `policies/cnsa.yaml`.
+6. **Report** the findings, the CSV files and the dashboard.
 
-The tool is read-only. It resolves names, asks once for each zone transfer and opens TLS connections. It never logs in
-or crawls websites. An address that belongs to another organization gets a single handshake and is then left alone.
+The tool is read-only. It resolves names, asks once for each zone transfer, opens TLS connections and visits each home
+page once. It never logs in, crawls websites or tries other paths. An address that belongs to another organization gets a single handshake and is then left alone.
+
+## Web fingerprint
+
+The full scan includes it: the dashboard shows the main software of each host in the "Web" column of "All names", and a
+click opens the rest. To run only this part:
+
+```sh
+./run.sh domains.txt -fp
+```
+
+It checks the names of the list, their `www` and every name of the previous scan, so run a full scan first. It asks no
+public source, tests no TLS settings and sends nothing to the AI reviewers. It opens the page with the results at the end.
+
+Each visit asks for the home page, the redirects that stay on the same service and the icon, as a browser does. It keeps
+the names of the cookies, not their values.
+
+The products are in [signatures/web.yaml](signatures/web.yaml), about 370 of them. The file explains how to add your own.
 
 ## AI validation
 
@@ -97,8 +120,8 @@ When the dashboard is ready, Codex CLI and Claude CLI can compare it with the ev
 look for wrong numbers, missing findings, false positives and misleading text. The terminal shows a summary.
 
 > [!IMPORTANT]
-> This step sends the report and the scan evidence (hostnames, addresses, certificates and weaknesses) to OpenAI,
-> Anthropic or both. `run.sh` asks for confirmation first.
+> This step sends the report and the scan evidence (hostnames, addresses, certificates, web software and
+> weaknesses) to OpenAI, Anthropic or both. `run.sh` asks for confirmation first.
 
 Before the scan starts, `run.sh` checks which of the two is installed and logged in, and asks:
 
@@ -142,6 +165,8 @@ The instructions for the reviewers are in [ai_validation/prompt.md](ai_validatio
 - Without zone exports it cannot guarantee a complete list of names, and no service can be rated `COMPLIANT`.
 - Behind a CDN it sees the CDN, not the server behind it. Use `--origins` to add the real servers.
 - When a name has several addresses, only the first one gets the full TLS test.
+- The web fingerprint knows what the home page shows. Software that hides itself is not listed, versions are the ones the
+  page says, and a site behind a browser check is marked as not seen.
 - A refused or unanswered zone transfer describes this scanner only. Other addresses may be allowed.
 
 ## Project layout
@@ -149,12 +174,12 @@ The instructions for the reviewers are in [ai_validation/prompt.md](ai_validatio
 | Path | Purpose |
 |---|---|
 | `run.sh` | Full scan and dashboard in one command |
-| `cnsa_scan/` | DNS discovery and TLS collection |
+| `cnsa_scan/` | DNS discovery, TLS collection and web fingerprint |
 | `dns_tool/` | Import, SQLite storage, correlation, policy checks and detailed reports |
 | `ssl_inventory/` | Offline assessment of saved evidence, with synthetic samples |
 | `summary_builder.py` | Dashboard with one tab per domain and a service CSV |
 | `ai_validation/` | Review of the dashboard by Codex CLI and Claude CLI, with its instructions and answer format |
-| `policies/`, `wordlists/` | CNSA profiles and subdomain candidates |
+| `policies/`, `wordlists/`, `signatures/` | CNSA profiles, subdomain candidates and web products |
 | `domains.example.txt` | Example of a domain list. Lines of an optional `notes.txt` next to your list go to the reports |
 | `tests/`, `ssl_inventory/tests/` | Regression tests |
 | `output/`, `reports/` | Scan evidence and generated dashboards, created by each run |

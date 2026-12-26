@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Web fingerprint · {{ domains|join(", ")|truncate(60) }}</title>
+<style>
+:root{--ink:#22262b;--muted:#5d6673;--line:#dde1e6;--page:#f3f4f6;--panel:#fff;--link:#40597a;--alert:#c62828}
+@media (prefers-color-scheme:dark){:root{--ink:#e4e7eb;--muted:#a3abb6;--line:#373d46;--page:#15171b;--panel:#1e2126;--link:#9db7d8;--alert:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--page)}
+main{max-width:1240px;margin:0 auto;padding:24px 28px 50px}
+h1{margin:0;font-size:22px}h2{margin:0 0 8px;font-size:16px}a{color:var(--link)}
+.lead,.muted{color:var(--muted)}.lead{margin:4px 0 18px;font-size:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin-bottom:16px}
+.other{border-color:var(--alert)}.other h2{color:var(--alert)}
+dl{display:grid;grid-template-columns:170px 1fr;gap:7px 12px;margin:0;font-size:13.5px}dt{color:var(--muted)}dd{margin:0}
+.product{font:inherit;font-size:13px;color:inherit;background:none;border:1px solid var(--line);border-radius:20px;padding:1px 9px;margin:0 4px 5px 0;cursor:pointer}
+.product b{color:var(--muted);font-weight:600;margin-left:3px}.product[aria-pressed=true]{background:var(--link);color:var(--panel)}
+.product[aria-pressed=true] b{color:inherit}
+input{font:14px system-ui,sans-serif;width:min(340px,100%);padding:7px 11px;margin-bottom:12px;border:1px solid var(--line);border-radius:7px;background:var(--page);color:var(--ink)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{text-align:left;font-size:12.5px;color:var(--muted);border-bottom:2px solid var(--line);padding:6px 10px}
+td{vertical-align:top;border-bottom:1px solid var(--line);padding:7px 10px;overflow-wrap:anywhere}td:first-child{min-width:190px}
+td div+div{margin-top:3px}.soft span{display:inline-block;margin-right:10px}.minor{color:var(--muted);font-size:12.5px}
+ul{margin:0;padding-left:18px;font-size:14px}
+@media (max-width:700px){main{padding:16px 12px}dl{grid-template-columns:1fr}}
+</style></head><body><main>
+<h1>Web fingerprint</h1>
+<p class="lead">{{ rows|length }} hosts with an open web port, seen from {{ "outside" if vantage == "external" else "the internal network" }}
+on {{ as_of[:10] }}, {{ as_of[11:16] }} UTC. Scope: {{ domains|join(", ") }}.</p>
+{% if others %}
+<section class="card other"><h2>Addresses that answer for another organization</h2>
+<p>Their certificate is not yours, so their pages were not opened. Check whether the address is still yours. If it is not, delete the DNS record.</p>
+<ul>{% for o in others %}<li><b>{{ o.fqdn }}</b> ({{ o.ip }}:{{ o.port }}) has the certificate of {{ o.other_owner[0] }}</li>{% endfor %}</ul></section>
+{% endif %}
+{% if totals %}
+<section class="card"><h2>Software found</h2><dl>
+{% for category, products in totals.items() %}
+<dt>{{ category }}</dt><dd>{% for name, number in products %}<button type="button" class="product" aria-pressed="false" data-name="{{ name }}">{{ name }}<b>{{ number }}</b></button>{% endfor %}</dd>
+{% endfor %}
+</dl></section>
+{% endif %}
+<section class="card"><input type="search" id="filter" placeholder="Filter by host, title, version…" aria-label="Filter the hosts">
+<div class="scroll"><table><thead><tr><th>Host</th><th>What answers</th><th>Software</th></tr></thead><tbody>
+{% for row in rows %}
+<tr data-names="|{{ row.software|map(attribute="name")|join("|") }}|">
+<td><b>{{ row.fqdn }}</b>{% if row.layer == "origin" %} (origin){% endif %}<div class="minor">{{ row.ip }}</div></td>
+<td>{% for s in row.services %}<div>{% if s.url %}<a href="{{ s.url }}" rel="noopener noreferrer" target="_blank">{{ s.port }}</a>{% else %}{{ s.port }}{% endif %} {{ s.status or "" }} {{ s.title }}{% if s.redirects_to %} <span class="muted">→ {{ s.redirects_to }}</span>{% endif %}{% if s.note %} <span class="muted">({{ s.note }})</span>{% endif %}</div>{% endfor %}</td>
+<td class="soft"><div>{% for s in row.software if s.category not in minor %}<span title="{{ s.category }}. Clue: {{ s.clue }}">{{ label(s) }}</span>{% endfor %}</div>
+<div class="minor">{% for s in row.software if s.category in minor %}<span title="{{ s.category }}. Clue: {{ s.clue }}">{{ label(s) }}</span>{% endfor %}</div></td></tr>
+{% endfor %}
+</tbody></table></div></section>
+<p class="lead">Each home page was opened once, with the redirects that stay on the same service and its icon. Nothing was logged into and no other page
+was requested. Software that hides itself is not listed, and a version is what the page says, which can be old or changed on purpose.
+<code>web.csv</code> has one row per service and <code>web.json</code> the clue behind each product.</p>
+</main><script>
+const rows=[...document.querySelectorAll('tbody tr')],input=document.getElementById('filter'),buttons=[...document.querySelectorAll('.product')];
+let product='';
+function show(){const q=input.value.trim().toLowerCase();
+  rows.forEach(r=>r.hidden=!(r.textContent.toLowerCase().includes(q)&&(!product||r.dataset.names.includes('|'+product+'|'))));
+  buttons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.name===product))}
+input.addEventListener('input',show);
+buttons.forEach(b=>b.addEventListener('click',()=>{product=product===b.dataset.name?'':b.dataset.name;show()}));
+</script></body></html>

@@ -154,6 +154,17 @@ class FindingsTest(SummaryTest):
         self.assertIn("Fixed addresses without a usable service (2)", text)
         self.assertIn("- **example.com** (1): `a.example.com`\n- **example.org** (1): `b.example.org`", text)
 
+    def test_fixed_addresses_that_answer_without_tls_are_marked(self):
+        web = {"fqdn": "a.example.com", "port": 80, "url": "http://a.example.com/", "status": 200, "layer": "direct",
+               "title": "Old shop", "software": []}
+        rows = self.rows({"a.example.com": name(A=["8.8.8.8"]), "b.example.com": name(A=["8.8.8.8"])}, services=[web])
+        self.assertEqual([(r["web_ports"], r["web_title"], r["state"]) for r in rows.values()],
+                         [("80", "Old shop", "live, no TLS"), ("", "", "live, no TLS")])
+        text = summary.findings(list(rows.values()), [], self.found, {"started": NOW, "finished": NOW, "ports": "443", "mail": {},
+                                "counts": {}, "external": True, "previous": None, "web": 1})
+        self.assertIn("(2): `a.example.com` (answers over plain HTTP), `b.example.com`\n", text)
+        self.assertIn("The home page of 1 web service was opened once", text)
+
     def test_certificates_close_to_expiry_or_for_another_name(self):
         address = {"A": ["8.8.8.8"]}
         text = self.text({n + ".example.com": name(**address) for n in ("late", "fine", "gone", "wrong")}, [
