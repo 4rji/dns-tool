@@ -58,6 +58,7 @@ A scan of 7 domains with about 500 hosts takes around an hour. Results are writt
 | Full scan without the zone transfer check | `./run.sh domains.txt --no-axfr` |
 | Add a zone export | `./run.sh domains.txt --zone example.com=/path/example.com.zone` |
 | Full scan without the AI validation | `./run.sh domains.txt -sk` |
+| Full scan with the AI validation, without the question | `./run.sh domains.txt -y` |
 | Scan from inside the network | `./run.sh domains.txt --vantage internal --resolvers 10.0.0.53` |
 
 Options go after the list and can be combined. See them all with `.venv/bin/python -m cnsa_scan --help`.
@@ -92,17 +93,28 @@ or crawls websites. An address that belongs to another organization gets a singl
 
 ## AI validation
 
-When the dashboard is ready, `run.sh` asks Codex CLI and Claude CLI to compare it with the evidence of the scan, each on its
-own. They look for wrong numbers, missing findings, false positives and misleading text. The terminal shows a summary.
+When the dashboard is ready, Codex CLI and Claude CLI can compare it with the evidence of the scan, each on its own. They
+look for wrong numbers, missing findings, false positives and misleading text. The terminal shows a summary.
 
 > [!IMPORTANT]
-> This step is on by default and sends the report and the scan evidence (hostnames, addresses, certificates and
-> weaknesses) to OpenAI and Anthropic. Use `-sk` or `--skip-ai-validation` if that data must stay on your machine.
+> This step sends the report and the scan evidence (hostnames, addresses, certificates and weaknesses) to OpenAI,
+> Anthropic or both. `run.sh` asks for confirmation first.
+
+Before the scan starts, `run.sh` checks which of the two is installed and logged in, and asks:
+
+| Answer | Result |
+|---|---|
+| Enter | All the available reviewers |
+| `1` or `2` | Only that reviewer, when both are available |
+| `s` | Skip the validation, send nothing |
+
+`-y` or `--yes` uses all the available reviewers without asking. `-sk` or `--skip-ai-validation` skips the validation. Without
+a terminal, as in cron, nothing is sent unless you use `-y`.
 
 - **Login:** it uses your subscriptions. Run `codex login` and `claude auth login` once. API keys in the environment are
   removed, and a CLI that is logged in with an API key is refused.
-- **Safety:** the reviewers read a temporary copy with read-only tools and never change `index.html`. If one fails or is
-  not installed, the other one still runs, and the summary says that the validation was not completed.
+- **Safety:** the reviewers read a temporary copy with read-only tools and never change `index.html`. If one fails, the
+  other one still runs, and the summary says that the validation was not completed.
 - **Reliability:** they can be wrong. Each error must quote the report and the evidence, and a script looks for both
   quotes in the files. The ones it does not find are marked as unconfirmed.
 
@@ -118,6 +130,8 @@ To validate a report again:
 ```sh
 .venv/bin/python -m ai_validation output/<time> reports/<time> --domains domains.txt
 ```
+
+This command does not ask. Add `--reviewers codex` or `--reviewers claude` to use only one.
 
 The instructions for the reviewers are in [ai_validation/prompt.md](ai_validation/prompt.md).
 

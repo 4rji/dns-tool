@@ -31,6 +31,7 @@ Si `example.com` está en la lista, no hace falta añadir sus subdominios: ya lo
 | Solo comprobar la transferencia de zona (AXFR) | `./run.sh dominios.txt --no-tls --wordlist /dev/null --no-crtsh --no-certspotter --no-subfinder` |
 | Escaneo completo sin AXFR | `./run.sh dominios.txt --no-axfr` |
 | Escaneo completo sin la validación por IA | `./run.sh dominios.txt -sk` |
+| Escaneo completo con la validación por IA, sin preguntar | `./run.sh dominios.txt -y` |
 | Escaneo con la zona exportada | `./run.sh dominios.txt --zone example.com=/ruta/example.com.zone` |
 
 El modo rápido también puede incluir `www.<nombre>`, lo que ya conocía del escaneo anterior y otros nombres por debajo
@@ -40,12 +41,13 @@ de los tuyos que aparezcan en sus certificados.
 
 1. Crea `.venv` e instala las dependencias, si faltan.
 2. Valida la lista.
-3. Busca nombres: escaneo anterior, Certspotter, subfinder (si está instalado), crt.sh, AXFR y lista de palabras.
+3. Mira si Codex y Claude están disponibles y pregunta cuáles revisarán el informe.
+4. Busca nombres: escaneo anterior, Certspotter, subfinder (si está instalado), crt.sh, AXFR y lista de palabras.
    Repite la búsqueda en cada subzona que encuentra.
-4. Resuelve los nombres por DNS.
-5. Revisa el TLS y los certificados de cada host.
-6. Genera los informes y el dashboard, y lo abre si hay escritorio.
-7. Pide a Codex y a Claude que comparen el dashboard con los datos del escaneo y muestra un resumen.
+5. Resuelve los nombres por DNS.
+6. Revisa el TLS y los certificados de cada host.
+7. Genera los informes y el dashboard, y lo abre si hay escritorio.
+8. Pide a los revisores elegidos que comparen el dashboard con los datos del escaneo y muestra un resumen.
 
 Con 7 dominios y unos 500 hosts tarda alrededor de una hora. La lista de palabras prueba unos 20.900 nombres por cada
 línea y subzona, y no muestra progreso. Los resultados se escriben al final: si usas SSH, ejecútalo dentro de `tmux`.
@@ -57,6 +59,7 @@ Van después del archivo y se pueden combinar.
 | Opción | Efecto |
 |---|---|
 | `-sk`, `--skip-ai-validation` | No hace la validación por IA. Puede ir en cualquier posición. |
+| `-y`, `--yes` | Hace la validación por IA con los revisores disponibles, sin preguntar. Puede ir en cualquier posición. |
 | `--no-tls` | Solo descubrimiento. No genera informes ni dashboard, solo `discovery.json`. |
 | `--no-axfr` | No pide la transferencia de zona. |
 | `--wordlist RUTA` | Usa otra lista de palabras. Con `/dev/null` no prueba ninguna. |
@@ -94,8 +97,17 @@ conservar.
 
 ## Validación por IA
 
-Está activada por defecto y **envía el informe y los datos del escaneo a OpenAI y Anthropic**. Usa `-sk` si esos datos no
-deben salir de tu máquina.
+**Envía el informe y los datos del escaneo a OpenAI, a Anthropic o a los dos**, así que pide confirmación antes de empezar el
+escaneo. Primero mira cuáles están instalados y con la sesión iniciada:
+
+| Respuesta | Resultado |
+|---|---|
+| Enter | Todos los revisores disponibles |
+| `1` o `2` | Solo ese revisor, si están los dos |
+| `s` | Sin validación, no envía nada |
+
+Con `-y` no pregunta y usa los disponibles. Con `-sk` no hace la validación. Si no hay terminal, como en cron, no envía nada
+salvo que uses `-y`.
 
 - Usa tus suscripciones, nunca claves de API. Antes hay que ejecutar una vez `codex login` y `claude auth login`.
 - No cambia `index.html`. Si un revisor falla, el otro sigue y el resumen avisa de que la validación no se completó.

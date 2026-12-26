@@ -6,6 +6,7 @@
 #   ./run.sh domains.txt --no-axfr       without asking for zone transfers
 #   ./run.sh domains.txt --no-crtsh      any other cnsa_scan option works too
 #   ./run.sh domains.txt -sk             without the AI validation (also --skip-ai-validation)
+#   ./run.sh domains.txt -y              AI validation by the available reviewers, without asking (also --yes)
 set -euo pipefail
 
 if [ -n "${AI_VALIDATION_RUNNING:-}" ]; then
@@ -13,18 +14,19 @@ if [ -n "${AI_VALIDATION_RUNNING:-}" ]; then
   exit 1
 fi
 
-# Take out the option of this script; cnsa_scan gets all the others.
-AI_VALIDATION=1
+# Take out the options of this script; cnsa_scan gets all the others.
+AI_VALIDATION=ask
 for arg in "$@"; do
   shift
   case "$arg" in
-    -sk|--skip-ai-validation) AI_VALIDATION=0 ;;
+    -sk|--skip-ai-validation) AI_VALIDATION=skip ;;
+    -y|--yes) [ "$AI_VALIDATION" = skip ] || AI_VALIDATION=yes ;;   # -sk wins
     *) set -- "$@" "$arg" ;;
   esac
 done
 
 if [ $# -lt 1 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
-  echo "usage: ./run.sh DOMAINS_FILE [-sk | --skip-ai-validation] [cnsa_scan options]" >&2
+  echo "usage: ./run.sh DOMAINS_FILE [-sk | --skip-ai-validation] [-y | --yes] [cnsa_scan options]" >&2
   exit 2
 fi
 if [ ! -f "$1" ]; then
@@ -56,6 +58,16 @@ except ValueError as exc:
     sys.exit(f"run.sh: {exc}")
 PYTHON
 
+# Ask now and not after the scan, which can take hours. Without TLS there is no report to review.
+REVIEWERS=""
+if [ "$AI_VALIDATION" != skip ] && [[ " $* " != *" --no-tls "* ]]; then
+  if [ "$AI_VALIDATION" = yes ]; then
+    REVIEWERS="$("$PY" -m ai_validation.choose --yes)"
+  else
+    REVIEWERS="$("$PY" -m ai_validation.choose)"
+  fi
+fi
+
 RUN="$(date -u +%Y%m%dT%H%M%SZ)"
 case " $* " in
   *" --vantage internal "*|*" --vantage=internal "*) RUN="$RUN-internal" ;;   # compared only with internal scans
@@ -85,9 +97,9 @@ elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null
 fi
 
 echo
-if [ "$AI_VALIDATION" = 0 ]; then
-  echo "== AI validation skipped"
+if [ -z "$REVIEWERS" ]; then
+  echo "== AI validation skipped: the report was not reviewed"
 else
   echo "== AI validation"
-  "$PY" -m ai_validation "$SCAN" "$REPORT" --domains "$DOMAINS" || echo "The scan and the dashboard are complete and were not changed."
+  "$PY" -m ai_validation "$SCAN" "$REPORT" --domains "$DOMAINS" --reviewers "$REVIEWERS" || echo "The scan and the dashboard are complete and were not changed."
 fi

@@ -412,10 +412,11 @@ def finding_reasons(d):
                        "your secondary servers." for zone, server, _, _ in p["axfr"]]
     if p["expiring"]:
         why["expiring"] = [f"The certificate of {h} {'expired' if 'expired' in v else 'expires'} on {v.split()[0]}. "
-                           "Check why it was not renewed." for h, v, _ in p["expiring"]]
+                           "Check its renewal and deployment." for h, v, _ in p["expiring"]]
     several("aliases", "alias points to a target that does not work", "aliases point to a target that does not work",
             "If somebody else can register the target, they take over the hostname.")
-    several("fixed", "fixed address has no usable service", "fixed addresses have no usable service",
+    several("fixed", "name with a fixed address had no TLS service on the tested ports",
+            "names with a fixed address had no TLS service on the tested ports",
             "If an address was released, another customer of the provider can get it.")
     several("mismatch", "certificate does not cover the hostname", "certificates do not cover the hostname",
             "Browsers show a warning.")
@@ -530,7 +531,7 @@ def overview():
     out.append(cnsa_list_card())
 
     cols = [("third", "Another organization's certificate"), ("aliases", "Broken aliases"),
-            ("fixed", "Fixed address, no service"), ("expiring", "Expired or expiring certificate"),
+            ("fixed", "Fixed address, no TLS service"), ("expiring", "Expired or expiring certificate"),
             ("mismatch", "Certificate does not cover the name"), ("private", "Private address in public DNS"),
             ("handshake", "TLS handshake fails")]
     if any(per[d]["axfr"] for d in DOMAINS):
@@ -632,7 +633,8 @@ def domain_panel(d):
                 f"{num(s['badsuite'])} offer cipher suites that are not on the CNSA list. "
                 f"They share {plural(s['configs'], 'configuration')}.")
     else:
-        lead = "No TLS service completed a handshake in this domain, so nothing could be rated."
+        lead = ("The only certificates seen in this domain belong to other organizations, so no TLS service could be rated."
+                if per[d]["third"] else "No TLS service completed a handshake in this domain, so nothing could be rated.")
     out = [f'''
 <div class="banner" style="--d:{color(d)}">
   <div><div class="eyebrow">{tag}{reg}</div><h2 class="dname">{e(d)}</h2><p>{lead}</p></div>
@@ -746,7 +748,7 @@ def other_findings(d):
               f'<div class="scroll"><table class="grid"><thead><tr><th>Hostname</th><th>Points to</th></tr></thead>'
               f'<tbody>{rows}</tbody></table></div></details>')
     if p["fixed"]:
-        block("fixed", "Fixed addresses without a usable service",
+        block("fixed", "Fixed addresses without a TLS service",
               "look up each address in its provider's console and delete the record if the address is no longer "
               "reserved. If it was released, another customer of the provider can get it.", names(p["fixed"]))
     if p["expiring"]:
@@ -757,7 +759,8 @@ def other_findings(d):
             notes.append("The Amazon certificates should have been renewed by now. Check their DNS validation "
                          "records in AWS Certificate Manager.")
         block("expiring", "Certificates expired or about to expire",
-              "automatic renewals happen well before the last 15 days, so check why these did not.",
+              "check the renewal and the deployment of these certificates. Automatic renewals normally happen well "
+              "before the last 15 days.",
               f'<div class="scroll"><table class="grid"><thead><tr><th>Hostname</th><th>Valid until</th><th>Issuer</th>'
               f'</tr></thead><tbody>{rows}</tbody></table></div>', " ".join(notes))
     if p["mismatch"]:
@@ -936,7 +939,7 @@ dl{grid-template-columns:1fr}nav.tabs{flex-wrap:nowrap;overflow-x:auto}nav.tabs 
 .chip{max-width:100%;overflow-wrap:anywhere}}
 @media print{nav.tabs{display:none}.js .panel[hidden]{display:block}details{display:block}}
 td.dn.attn>a,td.n.attn,td.n.attn a,td.small.attn,.attn-text{color:var(--alert);font-weight:600}
-.grid td.attn{background:color-mix(in srgb,var(--alert) 8%,var(--panel))}
+.grid tr td.attn{background:color-mix(in srgb,var(--alert) 8%,var(--panel))}
 .why{width:18px;height:18px;padding:0;margin-left:7px;border-radius:50%;border:1px solid var(--alert);background:var(--panel);color:var(--alert);
 font:700 11px/1 system-ui,sans-serif;cursor:help;vertical-align:1px}
 .why.rule{border-color:var(--muted);color:var(--muted)}

@@ -5,7 +5,14 @@ import os
 import sys
 from pathlib import Path
 
-from . import EFFORT, REVIEWERS, NotCompleted, clean, console, markdown, validate
+from . import REVIEWERS, NotCompleted, clean, companies, console, markdown, validate
+
+
+def reviewers(text):
+    wanted = {x.strip().lower() for x in text.split(",")}
+    if not wanted <= {name.lower() for name in REVIEWERS}:
+        raise argparse.ArgumentTypeError("use codex, claude or codex,claude")
+    return [name for name in REVIEWERS if name.lower() in wanted]
 
 
 def main(argv=None):
@@ -13,14 +20,14 @@ def main(argv=None):
     p.add_argument("scan", type=Path, help="scan folder, with findings.md, hosts.csv and inventory.csv")
     p.add_argument("report", type=Path, help="report folder, with index.html")
     p.add_argument("--domains", type=Path, required=True, help="domain list that the scan used")
+    p.add_argument("--reviewers", type=reviewers, default=list(REVIEWERS), metavar="LIST",
+                   help="codex, claude or codex,claude (default: both)")
     p.add_argument("--timeout", type=int, default=os.environ.get("AI_VALIDATION_TIMEOUT", "900"),
                    help="seconds for each reviewer (default: AI_VALIDATION_TIMEOUT or 900)")
     args = p.parse_args(argv)
-    print("   " + " and ".join(f"{name} ({model}, {EFFORT})" for name, (model, _) in REVIEWERS.items())
-          + f" compare the report with the evidence, for up to {args.timeout} s each.", flush=True)
-    print("   The report and the evidence are sent to OpenAI and Anthropic. Use -sk to skip this step.", flush=True)
+    print(f"   Sending the report and its evidence to {companies(args.reviewers)}. Time limit: {args.timeout} s.", flush=True)
     try:
-        results = validate(args.scan, args.report, args.domains, args.timeout)
+        results = validate(args.scan, args.report, args.domains, args.timeout, args.reviewers)
     except (NotCompleted, OSError, ValueError, KeyError) as exc:
         print(f"\nAI VALIDATION NOT COMPLETED. The report was not reviewed: {clean(exc)}")
         return 1

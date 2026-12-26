@@ -39,7 +39,7 @@ These are design decisions, not errors:
 - In "Other DNS and TLS findings by domain", red means at least one finding in that table. TLS 1.1 or older is in the
   CNSA table and in the domain tab, not here.
 - "Another organization's certificate" counts each pair of hostname and address.
-- "Fixed address, no service" is for names without an alias. An alias whose handshake fails is under "TLS handshake
+- "Fixed address, no TLS service" is for names without an alias. An alias whose handshake fails is under "TLS handshake
   fails". An alias that is live without TLS is not a finding.
 - A certificate is "about to expire" when it has less than 15 days left at the time of the scan.
 - SPF and DMARC show a dash if the scan has no "Mail records" section. A missing DMARC record is not red when a parent

@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 import unicodedata
-from collections import Counter
+from collections import Counter, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -195,12 +195,18 @@ def failure(message, login):
     return NotCompleted(f"it failed. Message: {text}")
 
 
-def validate_report_with_codex(folder, timeout):
-    """Ask Codex, with the ChatGPT login, to review the prepared folder. Returns its checked answer."""
+def codex_login():
+    """Stop unless Codex has the ChatGPT login. Returns the command to log in, for the errors of the review."""
     login = "codex login"
     _, out, err = run(["codex", "login", "status"], 30)
     if "Logged in using ChatGPT" not in out + err:
         raise NotCompleted(f"Codex is not logged in with a ChatGPT subscription; run `{login}`. API keys are not used")
+    return login
+
+
+def validate_report_with_codex(folder, timeout):
+    """Ask Codex, with the ChatGPT login, to review the prepared folder. Returns its checked answer."""
+    login = codex_login()
     with tempfile.TemporaryDirectory() as private:
         answer = Path(private) / "answer.json"
         code, out, err = run(
@@ -222,8 +228,8 @@ def validate_report_with_codex(folder, timeout):
         return check_answer(answer.read_text(encoding="utf-8"), folder)
 
 
-def validate_report_with_claude(folder, timeout):
-    """Ask Claude, with the claude.ai login, to review the prepared folder. Returns its checked answer."""
+def claude_login():
+    """Stop unless Claude has the claude.ai login. Returns the command to log in, for the errors of the review."""
     login = "claude auth login"
     _, out, _ = run(["claude", "auth", "status"], 30)
     try:
@@ -233,6 +239,12 @@ def validate_report_with_claude(folder, timeout):
     if not (status.get("loggedIn") and status.get("apiProvider") == "firstParty"
             and status.get("authMethod") in ("claude.ai", "oauth_token")):
         raise NotCompleted(f"Claude is not logged in with a Claude subscription; run `{login}`. API keys are not used")
+    return login
+
+
+def validate_report_with_claude(folder, timeout):
+    """Ask Claude, with the claude.ai login, to review the prepared folder. Returns its checked answer."""
+    login = claude_login()
     code, out, err = run(
         ["claude", "-p", "--model", CLAUDE_MODEL, "--effort", EFFORT, "--safe-mode", "--restricted", "--strict-mcp-config",
          "--tools", "Read,Grep,Glob", "--permission-mode", "dontAsk", "--no-session-persistence", "--output-format", "json",
@@ -289,16 +301,22 @@ def check_answer(answer, folder):
     return answer
 
 
-REVIEWERS = {"Codex": (CODEX_MODEL, validate_report_with_codex), "Claude": (CLAUDE_MODEL, validate_report_with_claude)}
+Reviewer = namedtuple("Reviewer", "model company login review")
+REVIEWERS = {"Codex": Reviewer(CODEX_MODEL, "OpenAI", codex_login, validate_report_with_codex),
+             "Claude": Reviewer(CLAUDE_MODEL, "Anthropic", claude_login, validate_report_with_claude)}
 
 
-def validate(scan, report, domains, timeout):
-    """Run both reviewers at the same time. One can fail without affecting the other."""
+def companies(names):
+    """Who receives the data."""
+    return " and ".join(REVIEWERS[name].company for name in names)
+
+
+def validate(scan, report, domains, timeout, names=tuple(REVIEWERS)):
+    """Run the reviewers at the same time. One can fail without affecting the other."""
     def review(name):
-        model, function = REVIEWERS[name]
-        started, result = time.monotonic(), {"model": model, "effort": EFFORT, "completed": False}
+        started, result = time.monotonic(), {"model": REVIEWERS[name].model, "effort": EFFORT, "completed": False}
         try:
-            result.update(function(folder, timeout), completed=True)
+            result.update(REVIEWERS[name].review(folder, timeout), completed=True)
         except NotCompleted as exc:
             result["error"] = str(exc)
         except Exception as exc:  # a reviewer never stops the run or hides the result of the other one
@@ -308,9 +326,9 @@ def validate(scan, report, domains, timeout):
     with tempfile.TemporaryDirectory(prefix="ai-validation-") as work:
         folder = Path(work).resolve()
         prepare(scan, report, domains, folder)
-        pool = ThreadPoolExecutor(len(REVIEWERS))
+        pool = ThreadPoolExecutor(len(names))
         try:
-            return dict(zip(REVIEWERS, pool.map(review, REVIEWERS)))
+            return dict(zip(names, pool.map(review, names)))
         finally:
             stop_reviewers()  # nothing is left running after Ctrl+C
             pool.shutdown()
@@ -345,7 +363,7 @@ def verdict(results):
         return "AI VALIDATION NOT COMPLETED. The report was not reviewed."
     if len(done) < len(results):
         return f"AI VALIDATION PARTLY COMPLETED: only {done[0]} reviewed the report, {text}."
-    return f"AI validation completed: {text}."
+    return f"AI validation completed{f' by {done[0]} only' if len(done) == 1 else ''}: {text}."
 
 
 def console(results, limit=8):

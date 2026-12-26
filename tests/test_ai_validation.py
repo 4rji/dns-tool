@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import os
+import pty
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from unittest import mock
 
 import ai_validation
 from ai_validation.__main__ import main
+from ai_validation.choose import choose
 from tests import test_dashboard
 from tests.test_dashboard import CLEAN, HOSTS, ROOT, SERVICE
 
@@ -82,7 +84,7 @@ class ValidationTest(unittest.TestCase):
             (self.bin / name).write_text(CLI.format(python=sys.executable))
             (self.bin / name).chmod(0o755)
 
-    def validate(self, codex="ok", claude="ok", reply=None, timeout="20", path=None):
+    def validate(self, codex="ok", claude="ok", reply=None, timeout="20", path=None, options=()):
         """Exit code and console text. index.html must be the same afterwards, whatever happens."""
         page = self.report / "index.html"
         before = page.read_bytes() if page.exists() else None
@@ -90,7 +92,7 @@ class ValidationTest(unittest.TestCase):
                        "FAKE_LOG": str(self.work), "FAKE_ANSWER": json.dumps(reply or answer()), "OPENAI_API_KEY": "secret",
                        "CODEX_API_KEY": "secret", "ANTHROPIC_API_KEY": "secret", "ANTHROPIC_BASE_URL": "https://example.net"}
         with mock.patch.dict(os.environ, environment), contextlib.redirect_stdout(io.StringIO()) as console:
-            code = main([str(self.scan), str(self.report), "--domains", str(self.domains), "--timeout", timeout])
+            code = main([str(self.scan), str(self.report), "--domains", str(self.domains), "--timeout", timeout, *options])
         self.assertEqual(page.read_bytes() if page.exists() else None, before)
         return code, console.getvalue()
 
@@ -126,6 +128,61 @@ class ValidationTest(unittest.TestCase):
                     self.assertEqual(code, 1)
                     self.assertIn(text, console)
                     self.assertIn(f"PARTLY COMPLETED: only {other.capitalize()} reviewed", console)
+
+    def test_only_the_chosen_reviewer_gets_the_data(self):
+        code, console = self.validate(options=("--reviewers", "claude"))
+        self.assertEqual(code, 0)
+        self.assertIn("to Anthropic.", console)
+        self.assertNotIn("OpenAI", console)
+        self.assertIn("AI validation completed by Claude only: no errors found.", console)
+        self.assertEqual(list(self.results()), ["Claude"])
+        self.assertFalse((self.work / "codex").exists())
+        self.assertEqual(self.validate("ok", "limit", options=("--reviewers", "claude"))[0], 1)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.validate(options=("--reviewers", "other"))
+
+    def ask(self, typed, codex="ok", claude="ok", options=()):
+        """ai_validation.choose in a real terminal: exit code, answer for run.sh and what the person sees."""
+        terminal, end = pty.openpty()
+        try:
+            os.write(terminal, typed)
+            done = subprocess.run([sys.executable, "-B", "-m", "ai_validation.choose", *options], stdin=end, stderr=end, cwd=ROOT,
+                                  stdout=subprocess.PIPE, text=True, timeout=60, env={
+                                      **os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "FAKE_CODEX": codex,
+                                      "FAKE_CLAUDE": claude, "FAKE_LOG": str(self.work), "FAKE_ANSWER": ""})
+            return done.returncode, done.stdout.strip(), os.read(terminal, 65536).decode()
+        finally:
+            os.close(end)
+            os.close(terminal)
+
+    def test_the_question_offers_the_available_reviewers(self):
+        for typed, modes, answer, text in (
+                (b"\n", {}, "codex,claude", "will be sent to OpenAI and Anthropic for review"),
+                (b"2\n", {}, "claude", "only Claude: send to Anthropic"),
+                (b"x\n1\n", {}, "codex", "Not an option: x"),
+                (b"s\n", {}, "", "skip: send nothing"),
+                (b"\x04", {}, "", "No answer, so nothing will be sent"),
+                (b"\n", {"codex": "logged-out"}, "claude", "will be sent to Anthropic for review"),
+                (b"\n", {"claude": "api-key"}, "codex", "will be sent to OpenAI for review"),
+                (b"", {"codex": "logged-out", "claude": "logged-out"}, "", "No reviewer is available"),
+                (b"", {"codex": "logged-out", "options": ["--yes"]}, "claude", "run `codex login`")):
+            with self.subTest(typed=typed, **modes):
+                code, chosen, screen = self.ask(typed, **modes)
+                self.assertEqual((code, chosen), (0, answer), screen)
+                self.assertIn(text, screen)
+        self.assertFalse((self.work / "codex").exists() or (self.work / "claude").exists())  # nothing was sent
+
+    def test_without_a_terminal_nobody_confirms(self):
+        done = subprocess.run([sys.executable, "-B", "-m", "ai_validation.choose"], stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, cwd=ROOT)
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+        self.assertIn("Use -y", done.stderr)
+
+    def test_one_available_reviewer_has_no_menu_numbers(self):
+        shown = []
+        self.assertEqual(choose({"Codex": "not installed", "Claude": ""}, lambda: "\n", lambda text, end="": shown.append(text)), ["Claude"])
+        self.assertNotIn("[1]", "".join(shown))
+        self.assertIn("NOT AVAILABLE, not installed", "".join(shown))
 
     def test_timeout(self):
         code, console = self.validate("slow", "slow", timeout="1")
@@ -177,7 +234,7 @@ class ValidationTest(unittest.TestCase):
 class RunScriptTest(unittest.TestCase):
     """run.sh with a stand-in for .venv/bin/python that writes down its arguments."""
 
-    def run_script(self, *options, review=0, **environment):
+    def run_script(self, *options, review=0, choice="codex,claude", asked=0, **environment):
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
             shutil.copy(ROOT / "run.sh", work)
@@ -188,6 +245,7 @@ echo "$*" >> {work}/calls
 case "$*" in
   *cnsa_scan*--no-tls*) ;;
   *cnsa_scan*) for a; do [ "${{last:-}}" = --out ] && touch "$a/hosts.csv"; last="$a"; done ;;
+  *ai_validation.choose*) echo "{choice}"; exit {asked} ;;
   *ai_validation*) exit {review} ;;
 esac'''), ("open", "#!/bin/sh\n"), ("xdg-open", "#!/bin/sh\n")):
                 (work / path).write_text(text)
@@ -201,6 +259,32 @@ esac'''), ("open", "#!/bin/sh\n"), ("xdg-open", "#!/bin/sh\n")):
         code, _, calls = self.run_script("domains.txt", "--no-crtsh")
         self.assertEqual(code, 0)
         self.assertLess(calls.index("summary_builder.py"), calls.index("-m ai_validation output/"))
+
+    def test_it_asks_before_the_scan_and_uses_the_answer(self):
+        code, _, calls = self.run_script("domains.txt", choice="claude")
+        self.assertEqual(code, 0)
+        self.assertLess(calls.index("ai_validation.choose"), calls.index("cnsa_scan"))
+        self.assertIn("--reviewers claude\n", calls)
+
+    def test_nothing_chosen(self):
+        code, console, calls = self.run_script("domains.txt", choice="")
+        self.assertEqual(code, 0)
+        self.assertIn("the report was not reviewed", console)
+        self.assertIn("summary_builder.py", calls)
+        self.assertNotIn("-m ai_validation output/", calls)
+
+    def test_cancelled_question_starts_no_scan(self):
+        code, _, calls = self.run_script("domains.txt", asked=130)
+        self.assertEqual(code, 130)
+        self.assertNotIn("cnsa_scan", calls)
+
+    def test_yes_does_not_ask_and_skip_wins(self):
+        code, _, calls = self.run_script("domains.txt", "-y", "--no-crtsh")
+        self.assertEqual(code, 0)
+        self.assertIn("ai_validation.choose --yes\n", calls)
+        self.assertIn("--axfr --no-crtsh --domains", calls)
+        for options in (("-y", "-sk"), ("-sk", "--yes")):
+            self.assertNotIn("ai_validation", self.run_script("domains.txt", *options)[2])
 
     def test_skip_option_in_any_position(self):
         for options in (("domains.txt", "-sk", "--no-crtsh"), ("--skip-ai-validation", "domains.txt", "--no-crtsh")):

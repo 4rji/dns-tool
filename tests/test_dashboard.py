@@ -80,6 +80,13 @@ class DashboardTest(unittest.TestCase):
                       self.reasons(page, "Other DNS and TLS findings by domain")["example.com"])
         self.assertIn('id="example-com-axfr"', page)
 
+    def test_a_domain_with_only_third_party_certificates_says_so(self):
+        page = self.build(CLEAN.replace("## 1. CNSA", "## 1. Hosts that answer with another organization's certificate (1)\n\n"
+                          "| Hostname | Address | Certificate issued to | Valid until |\n| --- | --- | --- | --- |\n"
+                          "| `example.com` | 8.8.8.8 | app.other.net | 2027-02-18 |\n\n## 2. CNSA"))
+        self.assertEqual(page.count("The only certificates seen in this domain belong to other organizations"), 1)
+        self.assertEqual(page.count("No TLS service completed a handshake in this domain"), 1)  # example.org
+
     def test_alias_with_a_failed_handshake(self):
         page = self.build(hosts=[self.host("old.example.com", "live, TLS handshake fails", "tenant.example.net")])
         self.assertIn("old.example.com", self.reasons(page, "Other DNS and TLS findings by domain")["example.com"])

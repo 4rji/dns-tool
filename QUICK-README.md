@@ -29,7 +29,7 @@ DNS_REPORT_OUTPUT="$PWD/reports/$DNS_RUN_ID"
   --domains domains.txt --out "$DNS_REPORT_OUTPUT"
 ```
 
-To have Codex CLI and Claude CLI review the dashboard, as `run.sh` does, run the following. It sends the report and the evidence to OpenAI and Anthropic.
+To have Codex CLI and Claude CLI review the dashboard, as `run.sh` does, run the following. It does not ask, and it sends the report and the evidence to OpenAI and Anthropic. Add `--reviewers codex` or `--reviewers claude` to use only one.
 
 ```sh
 .venv/bin/python -m ai_validation "$DNS_SCAN_OUTPUT" "$DNS_REPORT_OUTPUT" --domains domains.txt
