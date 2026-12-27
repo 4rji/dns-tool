@@ -10,6 +10,7 @@ import json
 import random
 import re
 import shutil
+import socket
 import string
 import subprocess
 import time
@@ -22,6 +23,7 @@ from pathlib import Path
 import dns.exception
 import dns.flags
 import dns.message
+import dns.nameserver
 import dns.query
 import dns.rdatatype
 import dns.resolver
@@ -88,6 +90,29 @@ def fetch(url, query, timeout, kind=list):
     return data
 
 
+class OwnServer(dns.nameserver.Do53Nameserver):
+    """Server of a zone that answers thousands of questions through a few sockets.
+
+    dnspython opens one for each question. Routers and firewalls remember every one for a while: after some 4,500 names
+    in a row nobody outside answered, not even for the rest of the scan.
+    """
+    free = []  # open sockets that no question is using; all servers share them, so there is one per thread at most
+
+    def query(self, request, timeout, source, source_port, max_size, **options):
+        if max_size:  # the answer did not fit: over TCP
+            return super().query(request, timeout, source, source_port, max_size, **options)
+        try:
+            sock = self.free.pop()
+        except IndexError:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setblocking(False)
+        try:  # a late answer to an earlier question may arrive first: it is ignored
+            return dns.query.udp(request, self.address, timeout, self.port, sock=sock, raise_on_truncation=True,
+                                 ignore_errors=True, ignore_unexpected=True)
+        finally:
+            self.free.append(sock)
+
+
 class Discovery:
     def __init__(self, domains, resolvers=None, timeout=5.0, workers=20, log=print):
         self.domains = tuple(domains)
@@ -102,6 +127,7 @@ class Discovery:
         self.children = set() # delegated zones found inside the domains
         self.checked = set()  # names already asked for a delegation
         self.wildcards = {}   # zone -> records that a random label returns
+        self.servers = {}     # zone -> resolver that asks the servers of that zone
         self.certspotter_read = {}  # domain -> last certificate read there
         self.crtsh_lost = 0   # seconds spent on crt.sh questions that failed
         self.transfers = []   # one row per zone and name server asked for a zone transfer
@@ -266,12 +292,23 @@ class Discovery:
 
     def _own_servers(self, zone):
         """Resolver that asks the servers of the zone: a word list should not go through a public one."""
-        own = dns.resolver.Resolver(configure=False)
-        own.port, own.rotate = self.resolver.port, True
-        own.lifetime, own.timeout = self.resolver.lifetime, self.resolver.timeout
-        own.nameservers = [a.to_text() for server in self._lookup(zone, "NS") or []
-                           for a in self._lookup(server.target, "A") or []]
-        return own if own.nameservers and self._exists(zone, own) else self.resolver
+        if zone not in self.servers:
+            own = dns.resolver.Resolver(configure=False)
+            own.rotate, own.lifetime, own.timeout = True, self.resolver.lifetime, self.resolver.timeout
+            own.nameservers = [OwnServer(a.to_text(), self.resolver.port) for server in self._lookup(zone, "NS") or []
+                               for a in self._lookup(server.target, "A") or []]
+            self.servers[zone] = own if own.nameservers and self._exists(zone, own) else self.resolver
+        return self.servers[zone]
+
+    def _denied(self, name):
+        """True when a name that the resolver answers without records does not exist.
+
+        With DNSSEC on Cloudflare, a resolver that checks signatures says that any name exists. The servers of the zone,
+        asked without DNSSEC, tell the truth.
+        """
+        parents = (name.split(".", n)[n] for n in range(1, name.count(".")))
+        zone = self.zone_of(name) or next((p for p in parents if self._lookup(p, "NS")), None)
+        return zone is not None and self._exists(name, self._own_servers(zone)) is False
 
     def _exists(self, name, resolver):
         """True or False when DNS knows, None when nobody answers."""
@@ -415,6 +452,8 @@ class Discovery:
             except (dns.exception.Timeout, OSError):
                 rcode = "TIMEOUT"
                 break
+        if rcode == "NOERROR" and not records and self._denied(name):
+            rcode = "NXDOMAIN"
         return {"records": records, "rcode": rcode, "final": final}  # final: name that holds the address
 
     @staticmethod
@@ -502,6 +541,8 @@ class Discovery:
             self.resolver.resolve(target, "A")
         except dns.resolver.NXDOMAIN:
             return True
+        except dns.resolver.NoAnswer:
+            return self._denied(target)
         except (dns.exception.DNSException, OSError):
             return False
         return False

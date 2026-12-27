@@ -233,6 +233,40 @@ class WordListTest(DiscoveryTest):
         self.assertEqual(self.wordlist(discovery, ["lost.example.org"], "www", "old"), [])
         self.assertEqual(discovery.notes, ["wildcard zones skipped for brute force: lost.example.org"])
 
+    def signed(self, **more):
+        """As with DNSSEC on Cloudflare: for the resolver any name of two zones exists, and their own servers know better."""
+        self.enterContext(DNS({**NAMES, **more}, "127.0.0.2", self.dns.port))
+        self.dns.table = {**NAMES, **more, "ns.example.com": {"A": ["127.0.0.2"]}, "*.example.com": {}, "*.example.net": {}}
+
+    def test_a_resolver_that_says_yes_to_any_name_does_not_stop_the_word_list(self):
+        self.signed()
+        discovery = self.dns.discovery("example.com")
+        discovery.detect_wildcards(discovery.domains)
+        self.assertEqual(self.wordlist(discovery, ["example.com"], "www", "lab", "gone"),
+                         ["lab.example.com", "www.example.com"])
+        self.assertEqual((discovery.wildcards, discovery.notes), ({}, []))
+
+    def test_the_servers_of_the_zone_tell_if_a_name_without_records_exists(self):
+        self.signed()
+        gone, silent = self.resolved("gone.example.com"), self.resolved("key.example.net", "example.net")
+        self.assertEqual((gone["rcode"], gone["classes"]), ("NXDOMAIN", ["dead", "not_in_export"]))
+        self.assertEqual((silent["rcode"], silent["classes"]), ("NOERROR", ["not_in_export"]))  # it has a TXT record
+
+    def test_an_alias_to_a_name_that_only_exists_for_the_resolver_is_broken(self):
+        self.signed(**{"promo.example.com": {"CNAME": ["gone.example.net."]}})
+        self.assertIn("dangling_cname", self.resolved("promo.example.com")["classes"])
+        self.assertNotIn("dangling_cname", self.resolved("dkim.example.com")["classes"])
+
+    def test_a_zone_is_skipped_when_nobody_can_tell_which_names_exist(self):
+        for case, more in (("a wildcard with only a TXT record", {"*.example.com": {"TXT": ['"v=spf1 -all"']}}),
+                           ("servers that do not answer", {"*.example.com": {}, "ns.example.com": {"A": ["127.0.0.3"]}})):
+            with self.subTest(case):
+                self.dns.table = {**NAMES, **more}
+                discovery = self.dns.discovery("example.com", timeout=0.6)
+                discovery.detect_wildcards(discovery.domains)
+                self.assertEqual(self.wordlist(discovery, ["example.com"], "www", "gone"), [])
+                self.assertEqual(discovery.notes, ["wildcard zones skipped for brute force: example.com"])
+
     def test_questions_go_to_the_servers_of_the_zone_not_to_the_resolver(self):
         with DNS(NAMES, "127.0.0.2", self.dns.port) as own:
             self.dns.table = {**NAMES, "ns.example.com": {"A": ["127.0.0.2"]}}
@@ -240,6 +274,14 @@ class WordListTest(DiscoveryTest):
             self.assertEqual(self.wordlist(discovery, ["example.com"], "www", "gone"), ["www.example.com"])
             self.assertIn(("gone.example.com", "A"), own.asked)
         self.assertNotIn(("gone.example.com", "A"), self.dns.asked)
+
+    def test_the_questions_of_the_word_list_share_a_few_sockets(self):
+        with DNS(NAMES, "127.0.0.2", self.dns.port) as own:
+            self.dns.table = {**NAMES, "ns.example.com": {"A": ["127.0.0.2"]}}
+            discovery = self.dns.discovery("example.com")
+            self.wordlist(discovery, ["example.com"], *(f"word{n}" for n in range(60)))
+        self.assertGreater(len(own.asked), 60)
+        self.assertLessEqual(len(own.clients), discovery.workers)
 
     def test_the_resolver_is_used_when_the_servers_of_the_zone_do_not_answer(self):
         self.dns.table = {**NAMES, "ns.example.com": {"A": ["127.0.0.3"]}}

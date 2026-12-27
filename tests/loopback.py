@@ -38,16 +38,18 @@ class DNS(Service):
     """Answers as a recursive resolver does, from {"name": {"TYPE": [values]}}.
 
     "*.zone" answers for every name below it. ``drop`` holds how many times a
-    query is left without an answer, and ``asked`` every query received.
+    query is left without an answer, ``asked`` every query received and
+    ``clients`` the sockets they came from.
     """
 
     def __init__(self, table, address="127.0.0.1", port=0):
-        self.table, self.asked, self.drop = table, [], Counter()
+        self.table, self.asked, self.drop, self.clients = table, [], Counter(), set()
         outer = self
 
         class Handler(socketserver.BaseRequestHandler):
             def handle(self):
                 data, sock = self.request
+                outer.clients.add(self.client_address)
                 reply = outer.reply(dns.message.from_wire(data))
                 if reply:
                     sock.sendto(reply.to_wire(), self.client_address)

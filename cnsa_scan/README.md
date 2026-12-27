@@ -91,7 +91,8 @@ exports de zona ninguna fila puede salir `COMPLIANT`.
    está delegado. Las zonas que aparecen se buscan igual que los dominios.
 6. **Lista de palabras** (`--wordlist`): en cada dominio y zona hija,
    preguntando a los servidores de la propia zona. Así no pasa por un resolver
-   público. Las zonas con comodín se saltan (todo respondería).
+   público, que en las zonas de Cloudflare con DNSSEC da por bueno cualquier
+   nombre. Las zonas con comodín se saltan (todo respondería).
 7. **Certificados y redirecciones vistos al escanear**: si uno nombra otro host
    tuyo, también se escanea.
 
