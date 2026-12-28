@@ -1,3 +1,0 @@
-# One domain or subdomain per line. Copy this file to domains.txt and list only what you own or may test.
-example.com
-example.net
